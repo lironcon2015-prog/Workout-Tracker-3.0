@@ -5034,6 +5034,23 @@ function renderFreestyleList() {
 
 // ─── SWAP MENU ─────────────────────────────────────────────────────────────
 
+// SWAP-ORDER-START
+/** תרגילים שאפשר להחליף איתם סדר. סבב ואירובי אין להם name —
+ *  כרטיס עליהם זורק ב-getExInitials ומפיל את מסך ההחלפה לפני שהוא נפתח. */
+function _swapOrderCandidates(list, exIdx) {
+    return (list || [])
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item, idx }) =>
+            idx > exIdx &&
+            !!item &&
+            item.type !== 'cluster' &&
+            item.type !== 'cardio' &&
+            typeof item.name === 'string' &&
+            item.name.length > 0
+        );
+}
+// SWAP-ORDER-END
+
 function openSwapMenu() {
     _renderSwapMenu('');
     navigate('ui-swap-list');
@@ -5114,7 +5131,7 @@ function _renderSwapMenu(searchVal) {
     // הייתה מחליפה את הסבב הרץ עם בלוק אחר ומשבשת את הזרימה. שם הסידור
     // מחדש מתבצע פנימית — ראה _renderClusterSwapMenu.
     if (workoutList && !state.clusterMode) {
-        const remaining = workoutList.map((item, idx) => ({ item, idx })).filter(({ idx }) => idx > state.exIdx);
+        const remaining = _swapOrderCandidates(workoutList, state.exIdx);
         if (remaining.length > 0) {
             const titleOrder = document.createElement('div');
             titleOrder.className = "ex-section-label";

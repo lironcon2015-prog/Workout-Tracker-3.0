@@ -1966,7 +1966,9 @@ function _getAllMainExerciseNames() {
         Object.keys(state.workouts).forEach(wName => {
             (state.workouts[wName] || []).forEach(item => {
                 // v19.21.1: גם תרגילים נגזרים — ה-TM שלהם נשמר באותו מאגר
-                if ((item.isMain || item.tmDerived) && item.type !== 'cluster' && !names.includes(item.name)) names.push(item.name);
+                // v19.22: נגזר מקושר (tmFrom) — אין לו TM משלו; עורכים את ה-TM של המקור
+                const linked = item.tmDerived && item.tmDerived.tmFrom;
+                if ((item.isMain || (item.tmDerived && !linked)) && item.type !== 'cluster' && !names.includes(item.name)) names.push(item.name);
             });
         });
     }
@@ -2758,7 +2760,8 @@ function showConfirmScreen(forceExName = null) {
         configDiv.style.display = 'flex';
     } else if (currentPlanItem && currentPlanItem.tmDerived && !currentPlanItem.isMain && state.derivedUsed && state.derivedUsed[exName]) {
         const d = state.derivedUsed[exName];
-        configDiv.innerHTML = `<span class="cf-pill cf-pill--der">נגזר · ${d.pct}% מ-TM ${d.tm != null ? `<span dir="ltr">${d.tm}kg</span>` : '— אין TM מוגדר'}</span>`;
+        const ofTxt = d.from ? ` · מקור: <span dir="ltr">${escapeHtml(d.from)}</span>` : '';
+        configDiv.innerHTML = `<span class="cf-pill cf-pill--der">נגזר · ${d.pct}% מ-TM ${d.tm != null ? `<span dir="ltr">${d.tm}kg</span>` : '— אין TM מוגדר'}${ofTxt}</span>`;
         configDiv.style.display = 'flex';
     } else if (currentPlanItem && currentPlanItem.isMain) {
         configDiv.innerHTML = `<span class="cf-pill cf-pill--main"><span dir="ltr">MAIN</span> · ${tmNow != null ? `<span dir="ltr">TM ${tmNow}kg</span>` : 'בלי TM מוגדר'}</span>`;
@@ -6433,6 +6436,8 @@ function _fmtRest(sec) {
 // × pct%, מעוגל ל-2.5 כמו סטי ה-Main. האחוז קבוע לכל הבלוק (גם בדילואוד); המשקל זז רק כשה-TM מתעדכן.
 // ה-TM נשמר באותו מאגר של ה-Main (KEY_EXERCISE_TM, לפי שם) — מוזן בעורך או בהגדרות.
 // (v19.21.0 שמר גם src — תרגיל אחר. השדה מתעלמים ממנו.)
+// v19.22: tmFrom (אופציונלי) — קישור מכוון ל-TM של תרגיל אחר (למשל נפח שקורא את ה-TM של ה-Main),
+// כך שעדכון ה-TM של המקור מזיז את שניהם. שם שדה חדש בכוונה: src ישן לא "מתעורר" בשקט.
 function _tmLookup(allTMs, name) {
     const ok = v => v != null && v !== '' && !isNaN(parseFloat(v));
     if (!allTMs || !name) return null;
@@ -6447,14 +6452,16 @@ function _tmDerivedResolve(item, allTMs) {
     if (!d || item.isMain) return null;
     const pct = parseFloat(d.pct);
     if (!(pct > 0)) return null;
-    const tm = _tmLookup(allTMs, item.name);
+    const from = (typeof d.tmFrom === 'string' && d.tmFrom.trim()) ? d.tmFrom.trim() : null;
+    const tm = _tmLookup(allTMs, from || item.name);
     const w = tm != null ? Math.round((tm * pct / 100) / 2.5) * 2.5 : null;
-    return { pct, tm, w };
+    return { pct, tm, w, from };
 }
 // תגית בכותרת התרגיל בסיכום — באותו מבנה של (Main, TM: X). ה-TM של יום האימון נחרת בטקסט.
 function _tmDerivedTag(d) {
     if (!d) return '';
-    return d.tm != null ? ` (TM-derived: ${d.pct}%, TM: ${d.tm}kg)` : ` (TM-derived: ${d.pct}%)`;
+    const of = d.from ? ` of ${d.from}` : '';
+    return d.tm != null ? ` (TM-derived: ${d.pct}%${of}, TM: ${d.tm}kg)` : ` (TM-derived: ${d.pct}%${of})`;
 }
 // TMDERIVED-END
 
@@ -7276,7 +7283,7 @@ function _buildWorkoutPlanSection() {
                 const ex = exByName[item.name];
                 const reps = ex && ex.sets && ex.sets[0] ? ex.sets[0].r : '?';
                 const der = item.tmDerived ? _tmDerivedResolve(item, tms) : null;
-                const derTxt = der ? ` (TM-derived: ${der.pct}% of its TM${der.tm != null ? ` ${der.tm}kg = ${der.w}kg` : ', TM לא מוגדר'})` : '';
+                const derTxt = der ? ` (TM-derived: ${der.pct}% of ${der.from ? der.from + "'s" : 'its'} TM${der.tm != null ? ` ${der.tm}kg = ${der.w}kg` : ', TM לא מוגדר'})` : '';
                 out += `   - ${item.name} — ${item.sets || '?'}×${reps}${derTxt}\n`;
             }
         });

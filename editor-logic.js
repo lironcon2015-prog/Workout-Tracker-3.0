@@ -746,6 +746,8 @@ function saveExerciseConfig() {
                                     item.exercises.forEach(sub => { if (sub.name === targetName) sub.name = name; });
                                 } else {
                                     if (item.name === targetName) item.name = name;
+                                    // v19.22: נגזר שמקושר ל-TM של התרגיל — הקישור עובר לשם החדש
+                                    if (item.tmDerived && item.tmDerived.tmFrom === targetName) item.tmDerived.tmFrom = name;
                                 }
                             });
                         }
@@ -2626,9 +2628,24 @@ function _edMainTmLine(name) {
 // TM של התרגיל עצמו + אחוז קבוע. ה-TM נשמר במאגר ה-TM (כמו Main) ומופיע גם בהגדרות.
 function _edDerivedRowsHtml(ex, der) {
     const d = ex.tmDerived || {};
+    const from = d.tmFrom || '';
     const tm = StorageManager.getExerciseTM(ex.name);
+    // v19.22: קישור ל-TM של Main אחר — אותו TM לשני שמות, בלי לעדכן פעמיים
+    const mains = _edMainNamesForLink(ex.name, from);
+    const linkChips = `<button type="button" class="fv-chip${!from ? ' on' : ''}" onclick="edSetDerivedFrom(-1)">של התרגיל עצמו</button>` +
+        mains.map((n, i) => `<button type="button" class="fv-chip${n === from ? ' on' : ''}" onclick="edSetDerivedFrom(${i})"><span dir="ltr">${escapeHtml(n)}</span></button>`).join('');
+    const linkRow = `<div class="ed-row ed-row--col"><span class="ed-n">ה-TM נלקח מ- <small class="ed-rr-def">עדכון ה-TM של המקור מעדכן גם כאן</small></span><div class="fv-chips">${linkChips}</div></div>`;
+    if (from) {
+        const srcTm = der ? der.tm : null;
+        const ro = `<div class="ed-row ed-row--col"><span class="ed-n">TM <small class="ed-rr-def">מקושר — עורכים אותו ב-${escapeHtml(from)} או בהגדרות</small></span>
+        <div class="ed-der-calc">${srcTm != null ? `<b dir="ltr">${_fvFmt(srcTm, 'num')} ק״ג</b> מ-<span dir="ltr">${escapeHtml(from)}</span>` : `אין TM ל-<span dir="ltr">${escapeHtml(from)}</span> — הגדר אותו בתרגיל המקור או בהגדרות`}</div></div>`;
+        return linkRow + ro + _edDerivedPctHtml(d, der);
+    }
     const tmRow = `<div class="ed-row ed-row--col"><span class="ed-n">TM של התרגיל <small class="ed-rr-def">נשמר גם בהגדרות</small></span>
         <div class="ed-rr-cust ed-der-tm"><input id="ed-der-tm" type="number" inputmode="decimal" step="2.5" min="0" placeholder="לא מוגדר" value="${tm != null ? tm : ''}" onchange="edSetDerivedTM()"><span>ק״ג</span></div></div>`;
+    return linkRow + tmRow + _edDerivedPctHtml(d, der);
+}
+function _edDerivedPctHtml(d, der) {
     const pct = parseFloat(d.pct);
     let pctChips = ED_DER_PCTS.map(v => `<button type="button" class="fv-chip${pct === v ? ' on' : ''}" onclick="edSetDerivedPct(${v})">${v}%</button>`).join('');
     if (pct > 0 && !ED_DER_PCTS.includes(pct)) pctChips += `<button type="button" class="fv-chip on cust" onclick="edDerivedPctCustom()">${pct}%</button>`;
@@ -2637,8 +2654,23 @@ function _edDerivedRowsHtml(ex, der) {
     const calc = der && der.tm != null
         ? `<div class="ed-der-calc"><span dir="ltr">${_fvFmt(der.tm, 'num')} × ${der.pct}% = ${_fvFmt(Math.round(der.tm * der.pct) / 100, 'num')}</span> → עיגול ל-2.5 · <b>${_fvFmt(der.w, 'num')} ק״ג</b></div>`
         : `<div class="ed-der-calc">בלי TM המשקל לא יחושב — הפיקר ייפתח כמו בתרגיל רגיל.</div>`;
-    return `${tmRow}
-        <div class="ed-row ed-row--col"><span class="ed-n">אחוז מה-TM <small class="ed-rr-def">קבוע לכל הבלוק</small></span><div class="fv-chips">${pctChips}</div>${cust}${calc}</div>`;
+    return `<div class="ed-row ed-row--col"><span class="ed-n">אחוז מה-TM <small class="ed-rr-def">קבוע לכל הבלוק</small></span><div class="fv-chips">${pctChips}</div>${cust}${calc}</div>`;
+}
+// תרגילי Main מכל התוכניות (בלי התרגיל עצמו). מקור שכבר לא Main נשאר ברשימה כדי שיופיע כנבחר.
+function _edMainNamesForLink(selfName, cur) {
+    const names = [];
+    const lists = [(typeof managerState !== 'undefined' && managerState.exercises) || [], ...Object.values(state.workouts || {})];   // כולל התוכנית שבעריכה, לפני שמירה
+    lists.forEach(wo => (Array.isArray(wo) ? wo : []).forEach(it => {
+        if (it && it.isMain && it.type !== 'cluster' && it.name !== selfName && !names.includes(it.name)) names.push(it.name);
+    }));
+    if (cur && !names.includes(cur)) names.push(cur);
+    return names;
+}
+function edSetDerivedFrom(i) {
+    const ex = _edExObj(); if (!ex || !ex.tmDerived) return;
+    const n = i >= 0 ? _edMainNamesForLink(ex.name, ex.tmDerived.tmFrom)[i] : null;
+    if (n) ex.tmDerived.tmFrom = n; else delete ex.tmDerived.tmFrom;
+    haptic('light'); _edExChanged();
 }
 function edSetDerivedTM() {
     const ex = _edExObj(); if (!ex) return;

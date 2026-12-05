@@ -323,7 +323,7 @@ version.json: { "version": "19.MINOR.PATCH" }
 ---
 
 ## גרסה נוכחית
-19.21.2
+19.22.0
 
 ---
 

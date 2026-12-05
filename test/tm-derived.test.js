@@ -33,6 +33,13 @@ ok(noTm && noTm.w === null && noTm.tm === null, 'בלי TM לתרגיל: w=null,
 ok(_tmDerivedResolve({ name: 'X', sets: 3 }, TMS) === null, 'פריט רגיל — לא נגזר');
 ok(_tmDerivedResolve({ name: 'Bench Press', isMain: true, tmDerived: { pct: 70 } }, TMS) === null, 'Main גובר על שארית tmDerived');
 ok(_tmDerivedResolve({ name: 'Close-Grip Bench', tmDerived: { pct: 0 } }, TMS) === null, 'אחוז לא תקין — לא נגזר');
+// v19.22: tmFrom — קישור מכוון ל-TM של Main אחר (שני שמות, TM אחד)
+const linked = _tmDerivedResolve({ name: 'Bench Volume', tmDerived: { pct: 70, tmFrom: 'Bench Press' } }, TMS);
+ok(linked && linked.tm === 140 && linked.w === 97.5 && linked.from === 'Bench Press', 'tmFrom: 140 × 70% = 98 → 97.5', JSON.stringify(linked));
+const linkedNo = _tmDerivedResolve({ name: 'Close-Grip Bench', tmDerived: { pct: 70, tmFrom: 'Deleted Ex' } }, TMS);
+ok(linkedNo && linkedNo.tm === null && linkedNo.w === null, 'מקור בלי TM — אין משקל, לא נופל ל-TM של התרגיל עצמו', JSON.stringify(linkedNo));
+ok(_tmDerivedResolve({ name: 'Close-Grip Bench', tmDerived: { pct: 70, tmFrom: '  ' } }, TMS).tm === 115, 'tmFrom ריק — TM עצמי');
+ok(_tmDerivedTag(linked) === ' (TM-derived: 70% of Bench Press, TM: 140kg)', 'תגית עם מקור', _tmDerivedTag(linked));
 ok(_tmLookup(TMS, ' close-grip bench ') === 115, 'שם שונה באותיות/רווחים עדיין נמצא');
 
 ok(_tmDerivedTag(r) === ' (TM-derived: 70%, TM: 115kg)', 'תגית בסיכום', _tmDerivedTag(r));

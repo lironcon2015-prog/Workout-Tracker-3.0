@@ -4,7 +4,16 @@
 
 ---
 
-## גרסה נוכחית: 19.21.0
+## גרסה נוכחית: 19.21.1
+
+### v19.21.1 — נגזר מה-TM של התרגיל עצמו + שינוי שם תרגיל מעביר היסטוריה ו-TM
+נגזר: `tmDerived = { pct }`; המשקל = ה-TM של **אותו תרגיל** × pct (v19.21.0 לקח TM של תרגיל אחר — טעות
+בהבנת הדרישה; `src` ישן מתעלמים ממנו). ה-TM מוזן בגיליון התרגיל בעורך (`saveMainExerciseTM`) ומופיע בהגדרות
+("TM — תרגילי Main ונגזרים", `_getAllMainExerciseNames` כולל נגזרים). תגית: `(TM-derived: 70%, TM: 115kg)`.
+שינוי שם: עד עכשיו עדכן רק תוכניות + משקל אחרון; הארכיון וה-TM/1RM נשארו על השם הישן — "ביצוע קודם" ריק,
+גרפים מפוצלים, Main מבקש 1RM, בלי שגיאה. `renameExerciseData` (archive-logic) מעביר ארכיון (details, exOrder,
+log, כותרות summary) ו-weights/weights_mode/rm/tm/tm_at, עם התאמה מנורמלת; נחסם באמצע אימון. `_exCanonEntry`
+פוצל ל-`_exApplyMap` משותף. `test/exercise-rename.test.js`.
 
 ### v19.21.0 — תרגיל "נגזר מ-TM"
 פריט תוכנית עם `tmDerived: { src, pct }` (בלעדי ל-`isMain`). בלוק `TMDERIVED` ב-workout-core.js:

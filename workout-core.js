@@ -1965,7 +1965,8 @@ function _getAllMainExerciseNames() {
     if (state.workouts) {
         Object.keys(state.workouts).forEach(wName => {
             (state.workouts[wName] || []).forEach(item => {
-                if (item.isMain && item.type !== 'cluster' && !names.includes(item.name)) names.push(item.name);
+                // v19.21.1: גם תרגילים נגזרים — ה-TM שלהם נשמר באותו מאגר
+                if ((item.isMain || item.tmDerived) && item.type !== 'cluster' && !names.includes(item.name)) names.push(item.name);
             });
         });
     }
@@ -1979,7 +1980,7 @@ function _renderMainTMSettings() {
     if (!container) return;
     const names = _getAllMainExerciseNames();
     if (!names.length) {
-        container.innerHTML = '<div class="stg-nutri-hint">אין תרגילים מתויגים MAIN באף תוכנית.</div>';
+        container.innerHTML = '<div class="stg-nutri-hint">אין תרגילי MAIN או נגזרים מ-TM באף תוכנית.</div>';
         return;
     }
     const tms = StorageManager.getAllExerciseTMs();
@@ -2757,7 +2758,7 @@ function showConfirmScreen(forceExName = null) {
         configDiv.style.display = 'flex';
     } else if (currentPlanItem && currentPlanItem.tmDerived && !currentPlanItem.isMain && state.derivedUsed && state.derivedUsed[exName]) {
         const d = state.derivedUsed[exName];
-        configDiv.innerHTML = `<span class="cf-pill cf-pill--der">נגזר · ${d.pct}% מ-TM של <span dir="ltr">${escapeHtml(d.src)}</span>${d.tm != null ? ` (${d.tm})` : ' — אין TM מוגדר'}</span>`;
+        configDiv.innerHTML = `<span class="cf-pill cf-pill--der">נגזר · ${d.pct}% מ-TM ${d.tm != null ? `<span dir="ltr">${d.tm}kg</span>` : '— אין TM מוגדר'}</span>`;
         configDiv.style.display = 'flex';
     } else if (currentPlanItem && currentPlanItem.isMain) {
         configDiv.innerHTML = `<span class="cf-pill cf-pill--main"><span dir="ltr">MAIN</span> · ${tmNow != null ? `<span dir="ltr">TM ${tmNow}kg</span>` : 'בלי TM מוגדר'}</span>`;
@@ -6428,38 +6429,32 @@ function _fmtRest(sec) {
 // CONFIRMTARGET-END
 
 // TMDERIVED-START — בלוק טהור, נבדק ב-test/tm-derived.test.js (אל תסיר את הסמנים)
-// תרגיל "נגזר מ-TM" (v19.21): פריט תוכנית עם tmDerived = { src, pct } — משקל היעד = TM של src × pct%,
-// מעוגל ל-2.5 כמו סטי ה-Main. האחוז קבוע לכל הבלוק (גם בדילואוד); המשקל זז רק כשה-TM של המקור מתעדכן.
-// מקור = כל תרגיל שמוגדר לו TM, גם אם אינו באימון הזה.
-function _tmLookup(allTMs, src) {
+// תרגיל "נגזר מ-TM" (v19.21.1): פריט תוכנית עם tmDerived = { pct } — משקל היעד = ה-TM של **התרגיל עצמו**
+// × pct%, מעוגל ל-2.5 כמו סטי ה-Main. האחוז קבוע לכל הבלוק (גם בדילואוד); המשקל זז רק כשה-TM מתעדכן.
+// ה-TM נשמר באותו מאגר של ה-Main (KEY_EXERCISE_TM, לפי שם) — מוזן בעורך או בהגדרות.
+// (v19.21.0 שמר גם src — תרגיל אחר. השדה מתעלמים ממנו.)
+function _tmLookup(allTMs, name) {
     const ok = v => v != null && v !== '' && !isNaN(parseFloat(v));
-    if (!allTMs || !src) return null;
-    if (ok(allTMs[src])) return parseFloat(allTMs[src]);
-    const key = String(src).trim().toLowerCase();
+    if (!allTMs || !name) return null;
+    if (ok(allTMs[name])) return parseFloat(allTMs[name]);
+    const key = String(name).trim().toLowerCase();
     const k = Object.keys(allTMs).find(n => n.trim().toLowerCase() === key && ok(allTMs[n]));
     return k ? parseFloat(allTMs[k]) : null;
 }
-// null = הפריט לא נגזר. tm/w = null כשלמקור אין TM — אז אין משקל יעד (לא 0).
+// null = הפריט לא נגזר. tm/w = null כשלתרגיל אין TM — אז אין משקל יעד (לא 0).
 function _tmDerivedResolve(item, allTMs) {
     const d = item && item.tmDerived;
-    if (!d || !d.src) return null;
+    if (!d || item.isMain) return null;
     const pct = parseFloat(d.pct);
     if (!(pct > 0)) return null;
-    const tm = _tmLookup(allTMs, d.src);
+    const tm = _tmLookup(allTMs, item.name);
     const w = tm != null ? Math.round((tm * pct / 100) / 2.5) * 2.5 : null;
-    return { src: d.src, pct, tm, w };
+    return { pct, tm, w };
 }
 // תגית בכותרת התרגיל בסיכום — באותו מבנה של (Main, TM: X). ה-TM של יום האימון נחרת בטקסט.
 function _tmDerivedTag(d) {
     if (!d) return '';
-    return d.tm != null ? ` (TM-derived: ${d.pct}% of ${d.src}, TM: ${d.tm}kg)` : ` (TM-derived: ${d.pct}% of ${d.src})`;
-}
-// מקורות אפשריים לבורר בעורך — תרגילים עם TM מספרי, לפי שם
-function _tmDerivedSources(allTMs) {
-    return Object.keys(allTMs || {})
-        .filter(n => n && allTMs[n] != null && allTMs[n] !== '' && !isNaN(parseFloat(allTMs[n])))
-        .sort((a, b) => a.localeCompare(b))
-        .map(n => ({ name: n, tm: parseFloat(allTMs[n]) }));
+    return d.tm != null ? ` (TM-derived: ${d.pct}%, TM: ${d.tm}kg)` : ` (TM-derived: ${d.pct}%)`;
 }
 // TMDERIVED-END
 
@@ -7281,7 +7276,7 @@ function _buildWorkoutPlanSection() {
                 const ex = exByName[item.name];
                 const reps = ex && ex.sets && ex.sets[0] ? ex.sets[0].r : '?';
                 const der = item.tmDerived ? _tmDerivedResolve(item, tms) : null;
-                const derTxt = der ? ` (TM-derived: ${der.pct}% of ${der.src}${der.w != null ? ` = ${der.w}kg` : ', TM לא מוגדר'})` : '';
+                const derTxt = der ? ` (TM-derived: ${der.pct}% of its TM${der.tm != null ? ` ${der.tm}kg = ${der.w}kg` : ', TM לא מוגדר'})` : '';
                 out += `   - ${item.name} — ${item.sets || '?'}×${reps}${derTxt}\n`;
             }
         });

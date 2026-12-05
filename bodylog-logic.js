@@ -2066,7 +2066,7 @@ const _UNIFIED_COMPACT_README = [
     '(note ריק, isCluster=false, round=null, skip=false); wm (bw/plates) ו-drop באובייקט האחרון כשקיימים.',
     'workouts[].details[ex].sets ו-workouts[].summary מושמטים כשהם נגזרים במלואם מ-log (נבדק לכל אימון בנפרד; כשלא — הם נשארים). ' +
     'summaryFix = שורות (לפי אינדקס) שבהן הסיכום המקורי שונה מהגזירה, למשל כותרת לפני שינוי שם התוכנית. ' +
-    'מספר הסטים של תרגיל = מספר שורות log שלו שאינן skip ואינן drop. exTags = התגיות בכותרת התרגיל בסיכום (Main, TM, צד אחד). ' +
+    'מספר הסטים של תרגיל = מספר שורות log שלו שאינן skip ואינן drop. exTags = התגיות בכותרת התרגיל בסיכום (Main, TM, TM-derived, צד אחד). ' +
     'שחזור מלא למבנה המקורי: _uniDecode ב-bodylog-logic.js. מי שמשחזר בלעדיו — לפי שני הכללים הבאים, בדיוק.',
     'גזירת details[ex].sets: לכל תרגיל, שורות log שאינן skip (כולל קלאסטר) לפי הסדר. שורת סט = "{W} x {r} (RIR {rir})" ' +
     'ואם יש note — " | Note: {note}". W = "BW" כש-wm=bw, "{w} פלטות" כש-wm=plates, אחרת "{w}kg". rir חסר = "—". ' +

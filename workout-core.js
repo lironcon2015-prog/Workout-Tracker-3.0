@@ -2616,7 +2616,7 @@ function selectWorkout(t) {
     if (_minBlocked()) return;
     if (typeof isCardioWorkout === 'function' && isCardioWorkout(t)) { startCardio(t); return; }
     _minEndWorkout();
-    state.type = t; state.exIdx = 0; state.log = [];
+    state.type = t; state.exIdx = 0; state.log = []; state.derivedUsed = {};
     state.completedExInSession = []; state.isFreestyle = false; state.isExtraPhase = false; state.isInterruption = false;
     state.cardio = null;
     state.workoutStartTime = Date.now();
@@ -2755,6 +2755,10 @@ function showConfirmScreen(forceExName = null) {
     if (state.clusterMode) {
         configDiv.innerHTML = `<span class="cf-pill">חלק מסבב · ${state.clusterRound}/${state.activeCluster.rounds}</span>`;
         configDiv.style.display = 'flex';
+    } else if (currentPlanItem && currentPlanItem.tmDerived && !currentPlanItem.isMain && state.derivedUsed && state.derivedUsed[exName]) {
+        const d = state.derivedUsed[exName];
+        configDiv.innerHTML = `<span class="cf-pill cf-pill--der">נגזר · ${d.pct}% מ-TM של <span dir="ltr">${escapeHtml(d.src)}</span>${d.tm != null ? ` (${d.tm})` : ' — אין TM מוגדר'}</span>`;
+        configDiv.style.display = 'flex';
     } else if (currentPlanItem && currentPlanItem.isMain) {
         configDiv.innerHTML = `<span class="cf-pill cf-pill--main"><span dir="ltr">MAIN</span> · ${tmNow != null ? `<span dir="ltr">TM ${tmNow}kg</span>` : 'בלי TM מוגדר'}</span>`;
         configDiv.style.display = 'flex';
@@ -2782,7 +2786,10 @@ function showConfirmScreen(forceExName = null) {
     const targetEl = document.getElementById('confirm-ex-target');
     if (isPlanFlow) {
         const wk = parseInt(state.week);
-        const model = _confirmTargetModel(currentPlanItem, {
+        const derNow = state.derivedUsed && state.derivedUsed[exName];
+        const itemForCard = (derNow && derNow.w != null && !currentPlanItem.isMain)
+            ? Object.assign({}, currentPlanItem, { targetWeight: derNow.w, weightMode: 'kg' }) : currentPlanItem;
+        const model = _confirmTargetModel(itemForCard, {
             tm: tmNow,
             scheme: WENDLER_531_SCHEME[wk] || WENDLER_531_SCHEME[1],
             cutCap: _cutCapMainActive() ? CUT_MAIN_SET_CAP : null,
@@ -2790,9 +2797,12 @@ function showConfirmScreen(forceExName = null) {
             rangeLabel: _repRangeLabel(_repRangeOf(currentPlanItem))
         });
         const top = performances.length ? _histTopSet(performances[0].sets) : null;
+        // טווח כמו "8–12" — בתוך טקסט RTL הוא מתהפך ל-"12–8" בלי עטיפת ltr
+        const rl = _repRangeLabel(_repRangeOf(currentPlanItem));
+        const lineHtml = rl ? model.line.replace(rl, `<span dir="ltr">${rl}</span>`) : model.line;
         targetEl.innerHTML = `
             <div class="cf-lbl"><span>היום</span><span>מנוחה ${_fmtRest(model.rest)}</span></div>
-            <div class="cf-target">${model.big != null ? `<b>${model.big}</b>` : ''}<span dir="rtl">${model.unit ? model.unit + (model.line.startsWith('×') ? ' ' : ' · ') : ''}${model.line}</span></div>
+            <div class="cf-target">${model.big != null ? `<b>${model.big}</b>` : ''}<span dir="rtl">${model.unit ? model.unit + (model.line.startsWith('×') ? ' ' : ' · ') : ''}${lineHtml}</span></div>
             ${top ? `<div class="cf-sub">פעם קודמת <bdi dir="ltr">${top.w}kg × ${top.r}</bdi></div>` : ''}`;
         targetEl.style.display = 'block';
     } else {
@@ -3134,6 +3144,14 @@ function _applyPlanItem(item) {
     if (item.repMin != null) { state.currentEx.repMin = item.repMin; state.currentEx.repMax = item.repMax; }
     if (item.targetRIR !== undefined) state.currentEx.targetRIR = item.targetRIR;
     if (item.weightMode) state.currentEx.weightMode = item.weightMode;
+    // נגזר מ-TM: משקל היעד מחושב מה-TM של המקור ודורס יעד ידני. נכנס ל-initPickers דרך
+    // targetWeight — ולכן חל זהה במסך המפורט וב-Live. בלי TM למקור — נשאר היעד הרגיל.
+    const der = item.tmDerived ? _tmDerivedResolve(item, StorageManager.getAllExerciseTMs()) : null;
+    if (der) {
+        if (der.w != null) state.currentEx.targetWeight = der.w;
+        if (!state.derivedUsed) state.derivedUsed = {};
+        state.derivedUsed[state.currentExName] = der;
+    }
 }
 
 // תצוגת משקל של סט לפי שיטה — '80kg' / '5 פלטות' / 'BW'
@@ -4944,7 +4962,7 @@ function selectExtraCluster(workoutName, clusterIdx) {
 function startFreestyle() {
     if (_minBlocked()) return;
     _minEndWorkout();
-    state.type = 'Freestyle'; state.log = []; state.completedExInSession = [];
+    state.type = 'Freestyle'; state.log = []; state.completedExInSession = []; state.derivedUsed = {};
     state.isFreestyle = true; state.isExtraPhase = false; state.isInterruption = false;
     state.workoutStartTime = Date.now();
     state.sessionElapsedSecs = 0;
@@ -5747,8 +5765,9 @@ function _saveToArchive(note) {
             const volStr = exVol >= 1000 ? (exVol / 1000).toFixed(1) + 't' : exVol + 'kg';
             const exTM = exMap[exName] && exMap[exName].isMain ? _displayTM(exName) : null;
             const mainTag = exMap[exName] && exMap[exName].isMain ? (exTM != null ? ` (Main, TM: ${exTM}kg)` : ' (Main)') : '';
+            const derTag = !mainTag && state.derivedUsed ? _tmDerivedTag(state.derivedUsed[exName]) : '';
             const uniTag = isUnilateral(exName) ? ' (צד אחד)' : '';
-            summaryLines.push(`${exName}${mainTag}${uniTag} (Vol: ${volStr}):`);
+            summaryLines.push(`${exName}${mainTag}${derTag}${uniTag} (Vol: ${volStr}):`);
             if (state.exNotes && state.exNotes[exName]) summaryLines.push(`הערת תרגיל: ${state.exNotes[exName]}`);
             _groupSetsWithDrops(seg.sets).forEach(g => {
                 summaryLines.push(_setLineText(g.entry, g.drops, true));
@@ -6407,6 +6426,42 @@ function _fmtRest(sec) {
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
 // CONFIRMTARGET-END
+
+// TMDERIVED-START — בלוק טהור, נבדק ב-test/tm-derived.test.js (אל תסיר את הסמנים)
+// תרגיל "נגזר מ-TM" (v19.21): פריט תוכנית עם tmDerived = { src, pct } — משקל היעד = TM של src × pct%,
+// מעוגל ל-2.5 כמו סטי ה-Main. האחוז קבוע לכל הבלוק (גם בדילואוד); המשקל זז רק כשה-TM של המקור מתעדכן.
+// מקור = כל תרגיל שמוגדר לו TM, גם אם אינו באימון הזה.
+function _tmLookup(allTMs, src) {
+    const ok = v => v != null && v !== '' && !isNaN(parseFloat(v));
+    if (!allTMs || !src) return null;
+    if (ok(allTMs[src])) return parseFloat(allTMs[src]);
+    const key = String(src).trim().toLowerCase();
+    const k = Object.keys(allTMs).find(n => n.trim().toLowerCase() === key && ok(allTMs[n]));
+    return k ? parseFloat(allTMs[k]) : null;
+}
+// null = הפריט לא נגזר. tm/w = null כשלמקור אין TM — אז אין משקל יעד (לא 0).
+function _tmDerivedResolve(item, allTMs) {
+    const d = item && item.tmDerived;
+    if (!d || !d.src) return null;
+    const pct = parseFloat(d.pct);
+    if (!(pct > 0)) return null;
+    const tm = _tmLookup(allTMs, d.src);
+    const w = tm != null ? Math.round((tm * pct / 100) / 2.5) * 2.5 : null;
+    return { src: d.src, pct, tm, w };
+}
+// תגית בכותרת התרגיל בסיכום — באותו מבנה של (Main, TM: X). ה-TM של יום האימון נחרת בטקסט.
+function _tmDerivedTag(d) {
+    if (!d) return '';
+    return d.tm != null ? ` (TM-derived: ${d.pct}% of ${d.src}, TM: ${d.tm}kg)` : ` (TM-derived: ${d.pct}% of ${d.src})`;
+}
+// מקורות אפשריים לבורר בעורך — תרגילים עם TM מספרי, לפי שם
+function _tmDerivedSources(allTMs) {
+    return Object.keys(allTMs || {})
+        .filter(n => n && allTMs[n] != null && allTMs[n] !== '' && !isNaN(parseFloat(allTMs[n])))
+        .sort((a, b) => a.localeCompare(b))
+        .map(n => ({ name: n, tm: parseFloat(allTMs[n]) }));
+}
+// TMDERIVED-END
 
 // פירוק string סט בפורמט "Wkg x R (RIR X) | Note: text"
 function _parseHistorySetStr(setStr) {
@@ -7225,7 +7280,9 @@ function _buildWorkoutPlanSection() {
             } else {
                 const ex = exByName[item.name];
                 const reps = ex && ex.sets && ex.sets[0] ? ex.sets[0].r : '?';
-                out += `   - ${item.name} — ${item.sets || '?'}×${reps}\n`;
+                const der = item.tmDerived ? _tmDerivedResolve(item, tms) : null;
+                const derTxt = der ? ` (TM-derived: ${der.pct}% of ${der.src}${der.w != null ? ` = ${der.w}kg` : ', TM לא מוגדר'})` : '';
+                out += `   - ${item.name} — ${item.sets || '?'}×${reps}${derTxt}\n`;
             }
         });
     });

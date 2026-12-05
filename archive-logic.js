@@ -1290,11 +1290,13 @@ function _rebuildArchiveSummary(item) {
                       (item.type === 'Freestyle' || item.week === 'Freestyle') ? 'Freestyle' :
                       item.week ? `Week ${item.week}` : '';
 
-    // שימור תגיות (Main, TM: X) מהסיכום המקורי — למידע הזה אין שדה ברשומה
+    // שימור תגיות (Main, TM: X) / (TM-derived: …) מהסיכום המקורי — למידע הזה אין שדה ברשומה
     const _origSummary = item.summary || '';
     const _mainTagOf = (exName) => {
         const esc = String(exName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const m = _origSummary.match(new RegExp('^' + esc + '( \\(Main(?:, TM: [^)]*)?\\))', 'm'));
+        // גם (TM-derived: 70% of X, TM: 115kg) — ה-TM של יום האימון חרוט רק בטקסט
+        // שם המקור עלול להכיל סוגריים ("Overhead Press (Main)") — התגית נגמרת רק לפני " (Vol:" / " (צד אחד)"
+        const m = _origSummary.match(new RegExp('^' + esc + '( \\((?:Main(?:, TM: [^)]*)?\\)|TM-derived: .*?\\)(?= \\((?:Vol: |צד אחד\\)))))', 'm'));
         return m ? m[1] : '';
     };
 

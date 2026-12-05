@@ -880,13 +880,16 @@ function _edItemMeta(ex, inCluster) {
         parts.push(ex.isMain ? 'יעד לפי 1RM' : `${ex.sets || 3}×${rl}`);
         parts.push(`מנוחה ${_fvFmt(ex.restTime || (ex.isMain ? 120 : 90), 'time')}`);
     }
-    if (ex.targetWeight != null) parts.push(`${_fvFmt(ex.targetWeight, 'num')} ק״ג`);
+    const der = (!ex.isMain && ex.tmDerived) ? _edDerived(ex) : null;
+    if (der) parts.push(der.w != null ? `${_fvFmt(der.w, 'num')} ק״ג מה-TM` : 'אין TM למקור');
+    else if (ex.targetWeight != null) parts.push(`${_fvFmt(ex.targetWeight, 'num')} ק״ג`);
     return parts.join(' · ');
 }
 
 function _edBadges(ex) {
     let b = '';
     if (ex.isMain) b += '<span class="ed-badge ed-badge--main">ראשי</span>';
+    else if (ex.tmDerived && ex.tmDerived.src) b += `<span class="ed-badge ed-badge--der">${escapeHtml(String(ex.tmDerived.pct))}% ${escapeHtml(ex.tmDerived.src)}</span>`;
     if (ex.dropSet) b += `<span class="ed-badge ed-badge--drop">דרופ −${ex.dropPct || 20}%</span>`;
     return b;
 }
@@ -2509,8 +2512,15 @@ function _edRenderExSheet() {
 
     const setsRow = (!inCl && !ex.isMain)
         ? `<div class="ed-row"><span class="ed-tx"><span class="ed-n">סטים</span></span>${fvStepperHtml('ex-sets', 1)}</div>` : '';
-    const mainRow = !inCl ? `<div class="ed-row"><span class="ed-tx"><span class="ed-n">תרגיל ראשי</span><span class="ed-m">יעד המשקל נגזר מה-1RM</span></span>
-        <label class="km-switch"><input type="checkbox" ${ex.isMain ? 'checked' : ''} onchange="edToggleMain()"><span class="km-switch-track"></span></label></div>` : '';
+    // סוג תרגיל (v19.21): ראשי / נגזר מ-TM / רגיל — במקום מתג "תרגיל ראשי"
+    const kind = ex.isMain ? 'main' : (ex.tmDerived ? 'der' : 'plain');
+    const der = kind === 'der' ? _edDerived(ex) : null;
+    const kindRow = !inCl ? `<div class="ed-group"><div class="ed-row ed-row--col"><span class="ed-n">סוג תרגיל</span>
+        <div class="fv-chips">${[['main', 'ראשי'], ['der', 'נגזר מ-TM'], ['plain', 'רגיל']].map(([k, l]) =>
+            `<button type="button" class="fv-chip${kind === k ? ' on' : ''}" onclick="edSetExKind('${k}')">${l}</button>`).join('')}</div>
+        ${kind === 'main' ? `<span class="ed-m">${_edMainTmLine(ex.name)}</span>` : ''}</div>
+        ${kind === 'der' ? _edDerivedRowsHtml(ex, der) : ''}</div>` : '';
+    const mainRow = '';
     const dropRow = !inCl ? `<div class="ed-row"><span class="ed-tx"><span class="ed-n">דרופ סט</span><span class="ed-m">אחרי הסט האחרון</span></span>
         <label class="km-switch"><input type="checkbox" ${ex.dropSet ? 'checked' : ''} onchange="edToggleDrop()"><span class="km-switch-track"></span></label></div>
         ${ex.dropSet ? `<div class="ed-row ed-row--col"><span class="ed-n">ירידה במשקל</span>${fvChipsHtml('ex-drop')}</div>` : ''}` : '';
@@ -2522,15 +2532,18 @@ function _edRenderExSheet() {
     body.innerHTML = `
         <div class="ed-sh-head">${_edMono(ex.name)}<span class="ed-tx"><span class="ed-n ed-n--lg">${escapeHtml(ex.name)}</span><span class="ed-m">${escapeHtml(_edExMuscle(ex.name))} · ${pos}</span></span></div>
         ${lastHtml}
+        ${kindRow}
         <div class="ed-group">
             ${setsRow}
             ${rangeRow}
-            <div class="ed-row ed-row--col"><span class="ed-n">יחידה${ex.weightMode ? '' : ' <small class="ed-rr-def">ברירת מחדל</small>'}</span>${_edWeightModeChipsHtml(ex)}</div>
+            ${kind === 'der' ? '' : `<div class="ed-row ed-row--col"><span class="ed-n">יחידה${ex.weightMode ? '' : ' <small class="ed-rr-def">ברירת מחדל</small>'}</span>${_edWeightModeChipsHtml(ex)}</div>`}
             <div class="ed-row ed-row--col"><span class="ed-n">${inCl ? 'מעבר לתרגיל הבא' : 'מנוחה'}</span>${fvChipsHtml('ex-rest')}</div>
         </div>
         <div class="ed-glbl ed-glbl--row"><span>יעד</span>${last ? `<button class="ed-link ed-link--sm" onclick="edFillFromLast()">מלא מהפעם הקודמת</button>` : (hasTarget ? `<button class="ed-link ed-link--sm" onclick="edClearTargets()">נקה יעד</button>` : '')}</div>
         <div class="ed-tgt${ex.isMain ? '' : ' ed-tgt--2'}">
-            <div>${fvValueHtml('ex-tw', 'אוטומטי')}<small>${_edPlanWeightMode(ex) === 'plates' ? 'פלטות' : 'ק״ג'}</small></div>
+            ${kind === 'der'
+                ? `<div class="ed-tgt-locked"><b>${der && der.w != null ? _fvFmt(der.w, 'num') : '—'}</b><small>ק״ג · מה-TM</small></div>`
+                : `<div>${fvValueHtml('ex-tw', 'אוטומטי')}<small>${_edPlanWeightMode(ex) === 'plates' ? 'פלטות' : 'ק״ג'}</small></div>`}
             ${ex.isMain ? `<div>${fvValueHtml('ex-tr', 'אוטומטי')}<small>חזרות</small></div>` : ''}
             <div>${fvValueHtml('ex-trir', 'אוטומטי')}<small>RIR</small></div>
         </div>
@@ -2594,6 +2607,69 @@ function edRepRangeInput() {
 }
 
 function edToggleMain() { const ex = _edExObj(); if (!ex) return; ex.isMain = !ex.isMain; haptic('light'); _edExChanged(); }
+
+// ── נגזר מ-TM בעורך (v19.21) ──
+const ED_DER_PCTS = [60, 65, 70, 75, 80, 85];
+let _edDerCust = false;
+function _edAllTMs() { return (typeof StorageManager.getAllExerciseTMs === 'function') ? StorageManager.getAllExerciseTMs() : {}; }
+function _edDerived(ex) { return (typeof _tmDerivedResolve === 'function') ? _tmDerivedResolve(ex, _edAllTMs()) : null; }
+function _edMainTmLine(name) {
+    const tm = StorageManager.getExerciseTM(name);
+    return tm != null ? `TM ${_fvFmt(tm, 'num')} ק״ג · סטים ואחוזים לפי שבוע הבלוק` : 'אין TM מוגדר — 1RM יוזן בתחילת התרגיל';
+}
+function _edDerivedRowsHtml(ex, der) {
+    const srcs = _tmDerivedSources(_edAllTMs()).filter(x => x.name !== ex.name);
+    const d = ex.tmDerived || {};
+    if (!srcs.length) return `<div class="ed-row ed-row--col"><span class="ed-n">TM של</span><span class="ed-m">אין תרגיל עם TM מוגדר. מגדירים TM בהגדרות ← אימון.</span></div>`;
+    const srcChips = srcs.map(x =>
+        `<button type="button" class="fv-chip${d.src === x.name ? ' on' : ''}" onclick="edSetDerivedSrc(${escapeJsAttrSafe(x.name)})">${escapeHtml(x.name)} <small>${_fvFmt(x.tm, 'num')}</small></button>`).join('');
+    const pct = parseFloat(d.pct);
+    let pctChips = ED_DER_PCTS.map(v => `<button type="button" class="fv-chip${pct === v ? ' on' : ''}" onclick="edSetDerivedPct(${v})">${v}%</button>`).join('');
+    if (pct > 0 && !ED_DER_PCTS.includes(pct)) pctChips += `<button type="button" class="fv-chip on cust" onclick="edDerivedPctCustom()">${pct}%</button>`;
+    pctChips += `<button type="button" class="fv-chip other" onclick="edDerivedPctCustom()">אחר</button>`;
+    const cust = _edDerCust ? `<div class="ed-rr-cust"><input id="ed-der-pct" type="number" inputmode="decimal" min="20" max="110" step="0.5" value="${pct || ''}" onchange="edDerivedPctInput()"><span>%</span><small id="ed-der-err"></small></div>` : '';
+    const calc = der && der.tm != null
+        ? `<div class="ed-der-calc"><span dir="ltr">${_fvFmt(der.tm, 'num')} × ${der.pct}% = ${_fvFmt(Math.round(der.tm * der.pct) / 100, 'num')}</span> → עיגול ל-2.5 · <b>${_fvFmt(der.w, 'num')} ק״ג</b></div>`
+        : (d.src ? `<div class="ed-der-calc">ל-${escapeHtml(d.src)} אין TM מוגדר — המשקל לא יחושב עד שיוגדר.</div>` : '');
+    return `<div class="ed-row ed-row--col"><span class="ed-n">TM של <small class="ed-rr-def">כל תרגיל עם TM</small></span><div class="fv-chips">${srcChips}</div></div>
+        <div class="ed-row ed-row--col"><span class="ed-n">אחוז מה-TM <small class="ed-rr-def">קבוע לכל הבלוק</small></span><div class="fv-chips">${pctChips}</div>${cust}${calc}</div>`;
+}
+// מחרוזת בטוחה לתוך onclick="..." — JSON מצוטט, מרכאות כפולות מוחלפות לישות
+function escapeJsAttrSafe(str) { return JSON.stringify(String(str)).replace(/&/g, '&amp;').replace(/"/g, '&quot;'); }
+function edSetExKind(kind) {
+    const ex = _edExObj(); if (!ex) return;
+    if (kind === 'main') { ex.isMain = true; delete ex.tmDerived; }
+    else if (kind === 'plain') { ex.isMain = false; delete ex.tmDerived; }
+    else if (kind === 'der') {
+        ex.isMain = false;
+        if (!ex.tmDerived) {
+            const srcs = _tmDerivedSources(_edAllTMs()).filter(x => x.name !== ex.name);
+            ex.tmDerived = { src: srcs.length ? srcs[0].name : '', pct: 70 };
+        }
+        // המשקל נגזר — בק"ג בלבד, ויעד ידני לא רלוונטי
+        if (_edDbWeightMode(ex.name) === 'kg') delete ex.weightMode; else ex.weightMode = 'kg';
+        ex.targetWeight = undefined;
+    }
+    _edDerCust = false;
+    haptic('light'); _edExChanged();
+}
+function edSetDerivedSrc(name) {
+    const ex = _edExObj(); if (!ex || !ex.tmDerived) return;
+    ex.tmDerived.src = name; haptic('light'); _edExChanged();
+}
+function edSetDerivedPct(v) {
+    const ex = _edExObj(); if (!ex || !ex.tmDerived) return;
+    ex.tmDerived.pct = v; _edDerCust = false; haptic('light'); _edExChanged();
+}
+function edDerivedPctCustom() { _edDerCust = true; haptic('light'); _edExChanged(); }
+function edDerivedPctInput() {
+    const v = parseFloat((document.getElementById('ed-der-pct') || {}).value);
+    const err = document.getElementById('ed-der-err');
+    const bad = !(v >= 20 && v <= 110);
+    if (err) err.textContent = bad ? 'בין 20% ל-110%' : '';
+    if (bad) return;
+    edSetDerivedPct(Math.round(v * 2) / 2);
+}
 function edToggleDrop() {
     const ex = _edExObj(); if (!ex) return;
     ex.dropSet = !ex.dropSet;
@@ -2606,7 +2682,7 @@ function edFillFromLast() {
     const ex = _edExObj(); if (!ex) return;
     const last = _edLastPerf(ex.name); if (!last) return;
     const top = last.sets.slice().sort((a, b) => (Number(b.w) - Number(a.w)) || (Number(b.r) - Number(a.r)))[0];
-    ex.targetWeight = Number(top.w);
+    if (!ex.tmDerived) ex.targetWeight = Number(top.w);   // בנגזר — המשקל מה-TM, לא מהפעם הקודמת
     if (ex.isMain) ex.targetReps = parseInt(top.r, 10) || undefined;   // שאר התרגילים — טווח חזרות
     const rir = parseFloat(top.rir);
     ex.targetRIR = isNaN(rir) ? undefined : rir;

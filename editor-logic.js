@@ -732,9 +732,11 @@ function saveExerciseConfig() {
 
         if (targetName !== name) {
             if (state.exercises.find(e => e.name === name)) { showAlert("שם זה כבר קיים במערכת"); return; }
+            // באמצע אימון הלוג הפעיל עוד על השם הישן — הוא היה נשמר לארכיון בשם שכבר לא קיים
+            if (StorageManager.hasActiveSession && StorageManager.hasActiveSession()) { showAlert("אי אפשר לשנות שם תרגיל באמצע אימון. סיים את האימון ונסה שוב."); return; }
 
             showConfirm(
-                `שינית את שם התרגיל מ-"${targetName}" ל-"${name}".\nהשינוי יעדכן את כל התוכניות הקיימות.\nהאם להמשיך?`,
+                `שינית את שם התרגיל מ-"${targetName}" ל-"${name}".\nהשינוי יעדכן את התוכניות, ההיסטוריה בארכיון וה-TM.\nהאם להמשיך?`,
                 () => {
                     for (let key in state.workouts) {
                         const wo = state.workouts[key];
@@ -750,7 +752,11 @@ function saveExerciseConfig() {
                     }
                     StorageManager.saveData(StorageManager.KEY_DB_WORKOUTS, state.workouts);
 
-                    StorageManager.copyWeights(targetName, name);
+                    // v19.21.1: ארכיון + משקל/1RM/TM עוברים לשם החדש (לפני כן רק המשקל הועתק)
+                    const mv = (typeof renameExerciseData === 'function') ? renameExerciseData(targetName, name) : null;
+                    if (!mv) StorageManager.copyWeights(targetName, name);
+                    else if (!mv.ok) showAlert('שם התרגיל שונה, אבל העברת ההיסטוריה נכשלה: ' + mv.err);
+                    else if (mv.entries && typeof showCloudToast === 'function') showCloudToast(`ההיסטוריה עברה לשם החדש (${mv.entries} אימונים)`, true);
 
                     // רשימות התחליפים מחזיקות שמות — שינוי שם חייב לעדכן גם אותן
                     state.exercises.forEach(e => {
@@ -889,7 +895,7 @@ function _edItemMeta(ex, inCluster) {
 function _edBadges(ex) {
     let b = '';
     if (ex.isMain) b += '<span class="ed-badge ed-badge--main">ראשי</span>';
-    else if (ex.tmDerived && ex.tmDerived.src) b += `<span class="ed-badge ed-badge--der">${escapeHtml(String(ex.tmDerived.pct))}% ${escapeHtml(ex.tmDerived.src)}</span>`;
+    else if (ex.tmDerived) b += `<span class="ed-badge ed-badge--der">נגזר ${escapeHtml(String(ex.tmDerived.pct))}%</span>`;
     if (ex.dropSet) b += `<span class="ed-badge ed-badge--drop">דרופ −${ex.dropPct || 20}%</span>`;
     return b;
 }
@@ -2617,12 +2623,12 @@ function _edMainTmLine(name) {
     const tm = StorageManager.getExerciseTM(name);
     return tm != null ? `TM ${_fvFmt(tm, 'num')} ק״ג · סטים ואחוזים לפי שבוע הבלוק` : 'אין TM מוגדר — 1RM יוזן בתחילת התרגיל';
 }
+// TM של התרגיל עצמו + אחוז קבוע. ה-TM נשמר במאגר ה-TM (כמו Main) ומופיע גם בהגדרות.
 function _edDerivedRowsHtml(ex, der) {
-    const srcs = _tmDerivedSources(_edAllTMs()).filter(x => x.name !== ex.name);
     const d = ex.tmDerived || {};
-    if (!srcs.length) return `<div class="ed-row ed-row--col"><span class="ed-n">TM של</span><span class="ed-m">אין תרגיל עם TM מוגדר. מגדירים TM בהגדרות ← אימון.</span></div>`;
-    const srcChips = srcs.map(x =>
-        `<button type="button" class="fv-chip${d.src === x.name ? ' on' : ''}" onclick="edSetDerivedSrc(${escapeJsAttrSafe(x.name)})">${escapeHtml(x.name)} <small>${_fvFmt(x.tm, 'num')}</small></button>`).join('');
+    const tm = StorageManager.getExerciseTM(ex.name);
+    const tmRow = `<div class="ed-row ed-row--col"><span class="ed-n">TM של התרגיל <small class="ed-rr-def">נשמר גם בהגדרות</small></span>
+        <div class="ed-rr-cust ed-der-tm"><input id="ed-der-tm" type="number" inputmode="decimal" step="2.5" min="0" placeholder="לא מוגדר" value="${tm != null ? tm : ''}" onchange="edSetDerivedTM()"><span>ק״ג</span></div></div>`;
     const pct = parseFloat(d.pct);
     let pctChips = ED_DER_PCTS.map(v => `<button type="button" class="fv-chip${pct === v ? ' on' : ''}" onclick="edSetDerivedPct(${v})">${v}%</button>`).join('');
     if (pct > 0 && !ED_DER_PCTS.includes(pct)) pctChips += `<button type="button" class="fv-chip on cust" onclick="edDerivedPctCustom()">${pct}%</button>`;
@@ -2630,32 +2636,30 @@ function _edDerivedRowsHtml(ex, der) {
     const cust = _edDerCust ? `<div class="ed-rr-cust"><input id="ed-der-pct" type="number" inputmode="decimal" min="20" max="110" step="0.5" value="${pct || ''}" onchange="edDerivedPctInput()"><span>%</span><small id="ed-der-err"></small></div>` : '';
     const calc = der && der.tm != null
         ? `<div class="ed-der-calc"><span dir="ltr">${_fvFmt(der.tm, 'num')} × ${der.pct}% = ${_fvFmt(Math.round(der.tm * der.pct) / 100, 'num')}</span> → עיגול ל-2.5 · <b>${_fvFmt(der.w, 'num')} ק״ג</b></div>`
-        : (d.src ? `<div class="ed-der-calc">ל-${escapeHtml(d.src)} אין TM מוגדר — המשקל לא יחושב עד שיוגדר.</div>` : '');
-    return `<div class="ed-row ed-row--col"><span class="ed-n">TM של <small class="ed-rr-def">כל תרגיל עם TM</small></span><div class="fv-chips">${srcChips}</div></div>
+        : `<div class="ed-der-calc">בלי TM המשקל לא יחושב — הפיקר ייפתח כמו בתרגיל רגיל.</div>`;
+    return `${tmRow}
         <div class="ed-row ed-row--col"><span class="ed-n">אחוז מה-TM <small class="ed-rr-def">קבוע לכל הבלוק</small></span><div class="fv-chips">${pctChips}</div>${cust}${calc}</div>`;
 }
-// מחרוזת בטוחה לתוך onclick="..." — JSON מצוטט, מרכאות כפולות מוחלפות לישות
-function escapeJsAttrSafe(str) { return JSON.stringify(String(str)).replace(/&/g, '&amp;').replace(/"/g, '&quot;'); }
+function edSetDerivedTM() {
+    const ex = _edExObj(); if (!ex) return;
+    const v = (document.getElementById('ed-der-tm') || {}).value;
+    if (typeof saveMainExerciseTM === 'function') saveMainExerciseTM(ex.name, v);   // אותו נתיב שמירה כמו בהגדרות
+    haptic('light'); _edExChanged();
+}
 function edSetExKind(kind) {
     const ex = _edExObj(); if (!ex) return;
     if (kind === 'main') { ex.isMain = true; delete ex.tmDerived; }
     else if (kind === 'plain') { ex.isMain = false; delete ex.tmDerived; }
     else if (kind === 'der') {
         ex.isMain = false;
-        if (!ex.tmDerived) {
-            const srcs = _tmDerivedSources(_edAllTMs()).filter(x => x.name !== ex.name);
-            ex.tmDerived = { src: srcs.length ? srcs[0].name : '', pct: 70 };
-        }
+        if (!ex.tmDerived) ex.tmDerived = { pct: 70 };
+        delete ex.tmDerived.src;   // מודל v19.21.0 (TM של תרגיל אחר) — לא בשימוש
         // המשקל נגזר — בק"ג בלבד, ויעד ידני לא רלוונטי
         if (_edDbWeightMode(ex.name) === 'kg') delete ex.weightMode; else ex.weightMode = 'kg';
         ex.targetWeight = undefined;
     }
     _edDerCust = false;
     haptic('light'); _edExChanged();
-}
-function edSetDerivedSrc(name) {
-    const ex = _edExObj(); if (!ex || !ex.tmDerived) return;
-    ex.tmDerived.src = name; haptic('light'); _edExChanged();
 }
 function edSetDerivedPct(v) {
     const ex = _edExObj(); if (!ex || !ex.tmDerived) return;

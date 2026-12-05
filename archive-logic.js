@@ -179,6 +179,10 @@ function _exCanonEntry(entry, dbNames) {
     if (!entry || !entry.details) return { entry, changed: false };
     const map = _exCanonMap(Object.keys(entry.details), dbNames);
     if (!Object.keys(map).length) return { entry, changed: false };
+    return { entry: _exApplyMap(entry, map), changed: true };
+}
+// החלת מפת שמות old→new על רשומה (details / exOrder / log / כותרות summary). משותף לאיחוד ולשינוי שם.
+function _exApplyMap(entry, map) {
     const out = Object.assign({}, entry);
     const details = {};
     Object.keys(entry.details).forEach(n => {
@@ -199,7 +203,30 @@ function _exCanonEntry(entry, dbNames) {
         out.log = entry.log.map(l => (l && map[l.exName]) ? Object.assign({}, l, { exName: map[l.exName] }) : l);
     }
     if (typeof entry.summary === 'string') out.summary = _exCanonSummary(entry.summary, map);
-    return { entry: out, changed: true };
+    return out;
+}
+// ── שינוי שם תרגיל (v19.21.1) ── שינוי שם במאגר עדכן רק תוכניות ומשקל אחרון; הארכיון וה-TM
+// נשארו על השם הישן — ההיסטוריה התנתקה וה-Main איבד את ה-TM, בלי שגיאה.
+// התאמה מנורמלת לשם הישן (רישיות/רווחים) — גם וריאנטים ישנים שלו עוברים.
+function _exRenameEntry(entry, oldN, newN) {
+    if (!entry || !entry.details || !oldN || !newN || oldN === newN) return { entry, changed: false };
+    const k = _exNameKey(oldN), map = {};
+    Object.keys(entry.details).forEach(n => { if (_exNameKey(n) === k && n !== newN) map[n] = newN; });
+    (entry.log || []).forEach(l => { if (l && l.exName && _exNameKey(l.exName) === k && l.exName !== newN) map[l.exName] = newN; });
+    if (!Object.keys(map).length) return { entry, changed: false };
+    return { entry: _exApplyMap(entry, map), changed: true };
+}
+// מפה לפי שם (משקל/1RM/TM/תאריך TM): הערך של השם הישן עובר לחדש וגובר — הוא הנתון האמיתי
+function _exRenameKeyed(obj, oldN, newN) {
+    if (!obj || typeof obj !== 'object' || !oldN || !newN || oldN === newN) return { obj, changed: false };
+    const k = _exNameKey(oldN);
+    const olds = Object.keys(obj).filter(n => n !== newN && _exNameKey(n) === k);
+    if (!olds.length) return { obj, changed: false };
+    const out = {};
+    Object.keys(obj).forEach(n => { if (!olds.includes(n)) out[n] = obj[n]; });
+    const src = olds.includes(oldN) ? oldN : olds[0];
+    out[newN] = obj[src];
+    return { obj: out, changed: true };
 }
 // מפה לפי שם תרגיל (משקל אחרון / 1RM / TM): מפתח ישן → קנוני. קנוני קיים גובר.
 function _exCanonKeyed(obj, dbNames) {
@@ -241,6 +268,29 @@ function canonicalizeExerciseNames() {
     }
     if (n) console.log(`GymPro: ${n} אימונים — שמות תרגילים אוחדו לשם שבמאגר`);
     return n;
+}
+
+// renameExerciseData — מעביר את כל הדאטה לפי-שם משם ישן לחדש: ארכיון + משקל אחרון/1RM/TM/תאריך TM.
+// (התוכניות ורשימות התחליפים מתעדכנות בעורך.) מחזיר { ok, entries, keys, err }.
+function renameExerciseData(oldN, newN) {
+    const res = { ok: true, entries: 0, keys: 0, err: '' };
+    const archive = StorageManager.getArchive();
+    const next = archive.map(e => { const r = _exRenameEntry(e, oldN, newN); if (r.changed) res.entries++; return r.entry; });
+    if (res.entries && !StorageManager.saveData(StorageManager.KEY_ARCHIVE, next)) {
+        return { ok: false, entries: 0, keys: 0, err: 'שמירת הארכיון נכשלה (אחסון מלא?)' };
+    }
+    [StorageManager.KEY_WEIGHTS, StorageManager.KEY_WEIGHTS_MODE, StorageManager.KEY_RM, StorageManager.KEY_EXERCISE_TM, StorageManager.KEY_EXERCISE_TM_AT]
+        .forEach(key => {
+            const r = _exRenameKeyed(StorageManager.getData(key), oldN, newN);
+            if (!r.changed) return;
+            if (StorageManager.saveData(key, r.obj)) res.keys++;
+            else { res.ok = false; res.err = 'שמירת ' + key + ' נכשלה'; }
+        });
+    if ((res.entries || res.keys) && typeof FirebaseManager !== 'undefined' && FirebaseManager.isConfigured && FirebaseManager.isConfigured()) {
+        if (res.entries) FirebaseManager.saveArchiveToCloud().catch(e => console.warn('renameExerciseData: archive cloud sync failed', e));
+        if (res.keys) FirebaseManager.saveConfigToCloud().catch(e => console.warn('renameExerciseData: config cloud sync failed', e));
+    }
+    return res;
 }
 
 function getLastPerformances(exName, limit = 5) {

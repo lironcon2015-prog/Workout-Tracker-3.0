@@ -1,10 +1,10 @@
 /**
  * GymPro Elite — Service Worker
- * Version: 19.22.0
+ * Version: 19.22.1
  * העלה את CACHE_VERSION בכל עדכון קוד כדי לרענן את ה-cache של המשתמשים.
  */
 
-const CACHE_VERSION = 'gympro-v19.22.0';
+const CACHE_VERSION = 'gympro-v19.22.1';
 const IMG_CACHE = 'gympro-images-v2';
 
 const FILES_TO_CACHE = [

@@ -733,7 +733,7 @@ function saveExerciseConfig() {
         if (targetName !== name) {
             if (state.exercises.find(e => e.name === name)) { showAlert("שם זה כבר קיים במערכת"); return; }
             // באמצע אימון הלוג הפעיל עוד על השם הישן — הוא היה נשמר לארכיון בשם שכבר לא קיים
-            if (StorageManager.hasActiveSession && StorageManager.hasActiveSession()) { showAlert("אי אפשר לשנות שם תרגיל באמצע אימון. סיים את האימון ונסה שוב."); return; }
+            if (StorageManager.hasWorkoutInProgress && StorageManager.hasWorkoutInProgress()) { showAlert("אי אפשר לשנות שם תרגיל באמצע אימון. סיים את האימון ונסה שוב."); return; }
 
             showConfirm(
                 `שינית את שם התרגיל מ-"${targetName}" ל-"${name}".\nהשינוי יעדכן את התוכניות, ההיסטוריה בארכיון וה-TM.\nהאם להמשיך?`,

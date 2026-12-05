@@ -506,8 +506,9 @@ const StorageManager = {
             kcalTargetManual: false,
             // נקודת פתיחה ידנית לחישוב ה-TDEE (null = אוטומטי: 28 ימים אחרונים)
             tdeeStartDate: null,
-            // ערכת צבעים: obsidian (ברירת מחדל) | bronze | midnight | crimson | emerald | purple
-            colorTheme: 'obsidian',
+            // ערכת צבעים: chrome (ברירת מחדל, v19.20) | obsidian | bronze | midnight | crimson | emerald | purple
+            colorTheme: 'chrome',
+            themeV: 2,            // גרסת ברירת המחדל של הערכה — ראה COLOR_THEME_VERSION
             // יעדי מאקרו יומיים (גרם) ליומן המזון — null = לא הוגדר ("נותרו" מוסתר)
             proteinTarget: null,
             carbsTarget: null,

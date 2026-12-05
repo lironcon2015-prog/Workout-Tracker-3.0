@@ -1831,6 +1831,8 @@ function renderWorkoutTypeChart(archive) {
     el.innerHTML = entries.map((e, i) => {
         const pct = (e.avg / maxAvg * 100).toFixed(1);
         const color = (e.aliased && aliasColors[e.display]) ? aliasColors[e.display] : COLORS[i % COLORS.length];
+        // על פס בצבע ה-accent — דיו ה-accent (בערכה הלבנה לבן על לבן לא נקרא)
+        const labelColor = color === COLORS[0] ? 'var(--accent-text)' : '#fff';
         const val = e.avg >= 1000 ? (e.avg / 1000).toFixed(1) : e.avg;
         const unit = e.avg >= 1000 ? 't' : 'kg';
         return `<div class="hbar-row" onclick="showWTToast('${escapeJsAttr(e.display)}','${escapeJsAttr(e.rawNames.join(", "))}',${e.count})">
@@ -1840,7 +1842,7 @@ function renderWorkoutTypeChart(archive) {
             </div>
             <div class="hbar-track">
                 <div class="hbar-fill" style="width:${pct}%;background:${color};box-shadow:0 0 10px ${color}40;position:relative;overflow:hidden;">
-                    <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:#fff;font-weight:700;font-size:0.75em;white-space:nowrap;line-height:1;">${val}${unit}</span>
+                    <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:${labelColor};font-weight:700;font-size:0.75em;white-space:nowrap;line-height:1;">${val}${unit}</span>
                 </div>
             </div>
         </div>`;

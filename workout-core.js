@@ -5550,7 +5550,7 @@ function buildSummaryUI() {
         <input type="text" id="summary-note" class="summary-note-input" placeholder="איך היה האימון? (הערה כללית לארכיון)...">
 
         ${copyToggleHtml}
-        <button id="summary-save-btn" class="btn-main primary-gradient pulse" onclick="copyResult()" style="margin-top:10px;box-shadow: 0 15px 40px rgba(62,144,255,0.25), inset 0 1px 0 rgba(255,255,255,0.2);">שמור וסגור</button>
+        <button id="summary-save-btn" class="btn-main primary-gradient pulse" onclick="copyResult()" style="margin-top:10px;">שמור וסגור</button>
     `;
 
     area.innerHTML = html;
@@ -10922,7 +10922,13 @@ function toggleVoiceBtn(on) {
 
 // ── ערכות צבעים ──────────────────────────────────────────────────────
 // 'obsidian' (ברירת מחדל) ללא data-theme; השאר דורסים משתני CSS ב-style.css.
-const COLOR_THEMES = ['obsidian', 'bronze', 'midnight', 'crimson', 'emerald', 'purple'];
+// THEMEDEFAULT-START — נבדק ב-test/theme-tokens.test.js (אל תסיר את הסמנים)
+const COLOR_THEMES = ['chrome', 'obsidian', 'bronze', 'midnight', 'crimson', 'emerald', 'purple'];
+// v19.20: הלבן (chrome) הוא ברירת המחדל. גרסת הערכה ב-prefs (themeV) מבדילה בין מי שבחר
+// אובסידיאן בכוונה (themeV=2) לבין מי ש"אובסידיאן" אצלו הוא רק ברירת המחדל הישנה — שעובר ללבן.
+// אותו כלל משוכפל בסקריפט ההחלה המוקדם ב-<head> של index.html.
+const COLOR_THEME_DEFAULT = 'chrome';
+const COLOR_THEME_VERSION = 2;
 
 // קורא ערך משתנה CSS חי מה-<html> — לשימוש בגרפים שמציירים SVG כמחרוזת.
 // כך הגרפים נצבעים לפי הערכה הפעילה בזמן הציור (במקום hardcode).
@@ -10936,14 +10942,16 @@ function themeVar(name, fallback) {
 function getStoredColorTheme() {
     try {
         const p = (typeof getAnalyticsPrefs === 'function') ? getAnalyticsPrefs() : null;
-        const t = p && p.colorTheme;
-        return COLOR_THEMES.includes(t) ? t : 'obsidian';
-    } catch (e) { return 'obsidian'; }
+        let t = p && p.colorTheme;
+        if (!p || p.themeV !== COLOR_THEME_VERSION) { if (!t || t === 'obsidian') t = COLOR_THEME_DEFAULT; }
+        return COLOR_THEMES.includes(t) ? t : COLOR_THEME_DEFAULT;
+    } catch (e) { return COLOR_THEME_DEFAULT; }
 }
+// THEMEDEFAULT-END
 
 // החלת ערכת צבעים: data-theme על <html> + שמירה ל-prefs + סנכרון השבבים
 function applyColorTheme(themeId, el) {
-    if (!COLOR_THEMES.includes(themeId)) themeId = 'obsidian';
+    if (!COLOR_THEMES.includes(themeId)) themeId = COLOR_THEME_DEFAULT;
     const root = document.documentElement;
     if (themeId === 'obsidian') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', themeId);
@@ -10951,7 +10959,10 @@ function applyColorTheme(themeId, el) {
     // שמירה — רק אם נקראה מאינטראקציה (יש el) או שהערך השתנה
     if (typeof getAnalyticsPrefs === 'function' && typeof saveAnalyticsPrefs === 'function') {
         const p = getAnalyticsPrefs();
-        if (p.colorTheme !== themeId) { p.colorTheme = themeId; saveAnalyticsPrefs(p); }
+        // הגרסה נחרתת יחד עם הערכה שהוחלה בפועל — לא לפני
+        if (p.colorTheme !== themeId || p.themeV !== COLOR_THEME_VERSION) {
+            p.colorTheme = themeId; p.themeV = COLOR_THEME_VERSION; saveAnalyticsPrefs(p);
+        }
     }
     if (el) haptic('light');
     syncThemePicker();
@@ -11578,11 +11589,11 @@ function _cardioSyncUI() {
     if (!timeEl) return;
 
     const COLORS = { prep: 'var(--warn)', work: 'var(--accent)', rest: 'var(--success)', done: 'var(--text-dim)' };
-    const GLOWS  = { prep: 'rgba(255,214,10,0.45)', work: 'rgba(10,132,255,0.45)',
+    const GLOWS  = { prep: 'rgba(255,214,10,0.45)', work: 'rgba(var(--accent-rgb),0.45)',
                      rest: 'rgba(48,209,88,0.45)', done: 'rgba(142,142,147,0.3)' };
     // הילת הספרות חלשה מהילת הטבעת (0.28 מול 0.45) — בגודל הזה הילה חזקה
     // נקראת כמלבן מואר סביב המספר, בדיוק כמו בטיימר ה-Live
-    const TGLOWS = { prep: 'rgba(255,214,10,0.26)', work: 'rgba(10,132,255,0.28)',
+    const TGLOWS = { prep: 'rgba(255,214,10,0.26)', work: 'rgba(var(--accent-rgb),0.28)',
                      rest: 'rgba(48,209,88,0.26)', done: 'rgba(142,142,147,0.2)' };
     const LABELS = { prep: 'היכון', work: c.mode === 'open' ? 'בתנועה' : 'עבודה', rest: 'מנוחה', done: 'סיום' };
 

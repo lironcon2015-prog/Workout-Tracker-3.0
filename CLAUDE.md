@@ -152,6 +152,8 @@
 | פונט | Heebo (Hebrew-first), `font-weight: 900` לכותרות |
 | כפתורי "pill" | `background: var(--surface-4)`, `border-radius: 9999px`, `align-self: flex-start` |
 | ירוק/אדום סמנטי | `var(--success)` / `var(--danger)` / `var(--danger-soft)` בלבד — אין hex קשיח (P2) |
+| ערכת ברירת מחדל | **chrome** (לבן) מ-v19.20 — accent לבן, טקסט על מילוי accent = `var(--accent-text)` (כהה). אובסידיאן (כחול) נשאר בבורר |
+| כחול/accent | רק דרך טוקנים (`--accent*`, `--primary(-rgb)`, `--glow-rgb`, `--accent-ink*`, `--brand-elite`, `--ai-rgb`…) — hex כחול קשיח נכשל ב-`test/theme-tokens.test.js` |
 | תמונות תרגיל | 96×96px, `border-radius: var(--r-md)`, מ-Google LH3 |
 | Freestyle card | `border: 2px dashed rgba(255,255,255,0.2)` |
 | Timer strip | 50px height, `justify-content: space-between`, dot פולסינג ירוק |
@@ -321,7 +323,7 @@ version.json: { "version": "19.MINOR.PATCH" }
 ---
 
 ## גרסה נוכחית
-19.19.7
+19.20.0
 
 ---
 

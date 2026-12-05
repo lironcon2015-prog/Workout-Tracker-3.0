@@ -86,6 +86,19 @@
     --primary: #aac7ff;
     --primary-container: #3e90ff;
     --secondary: #47e266;
+    /* v19.20: גוונים שהיו כחול קשיח בקוד — עכשיו טוקנים. הערכים כאן זהים למה שהיה (אובסידיאן),
+       וכל ערכה אחרת גוזרת אותם מה-accent שלה (בלוק html[data-theme] למטה). */
+    --primary-rgb: 170, 199, 255;        /* = --primary, לשקיפויות */
+    --glow-rgb: 62, 144, 255;            /* הילת הכפתור הראשי, שבוע 1, תור */
+    --accent-tint-rgb: 127, 175, 255;    /* מילוי/פס בהיר עדין (כרטיס 1RM) */
+    --accent-ink: #8fb8ee;               /* טקסט accent בהיר על כהה */
+    --accent-ink-hi: #c5dcff;            /* אותו טקסט במצב לחוץ */
+    --accent-ink-pale: #cfe3ff;
+    --accent-ink-2: #79bbff;             /* שבבים ביומן הגוף */
+    --secondary-action: #5DBAFF;         /* כפתור פעולה משני (מתאר) */
+    --secondary-action-rgb: 93, 186, 255;
+    --brand-elite: #5a91c9;              /* "ELITE" בלוגו */
+    --ai-rgb: 94, 92, 230;               /* חתימת ה-AI בגרדיאנטים */
 
     /* רקע אטמוספרי (body::before) — שתי שכבות radial הנשלטות ע"י ערכת הצבעים.
        ברירת מחדל (Obsidian): נגיעה עדינה מלמעלה בלבד. */
@@ -118,8 +131,24 @@
 /* =========================================
    COLOR THEMES — ערכות צבעים
    דריסת משתני הליבה לפי data-theme על <html>.
-   ברירת מחדל (Obsidian) = ללא attribute.
+   אובסידיאן (כחול) = ללא attribute. ברירת המחדל מ-v19.20 היא chrome.
    ========================================= */
+
+/* v19.20: כל ערכה שאינה אובסידיאן גוזרת את הגוונים שהיו כחול קשיח מה-accent שלה.
+   (לפני כן "ELITE", הילת הכפתור הראשי וכרטיס שבוע 1 נשארו כחולים גם בברונזה.)
+   בלוק כללי — לפני בלוקי הערכות, כדי שכל ערכה תוכל לדרוס ערך ספציפי. */
+html[data-theme] {
+    --primary-rgb: var(--accent-rgb);
+    --glow-rgb: var(--accent-rgb);
+    --accent-tint-rgb: var(--accent-rgb);
+    --accent-ink: color-mix(in srgb, var(--accent) 65%, #ffffff);
+    --accent-ink-hi: color-mix(in srgb, var(--accent) 35%, #ffffff);
+    --accent-ink-pale: color-mix(in srgb, var(--accent) 30%, #ffffff);
+    --accent-ink-2: color-mix(in srgb, var(--accent) 75%, #ffffff);
+    --secondary-action: var(--accent);
+    --secondary-action-rgb: var(--accent-rgb);
+    --brand-elite: color-mix(in srgb, var(--accent) 70%, #8E8E93);
+}
 
 /* Bronze Eclipse — בהשראת רקע ה-iPhone 16: שחור חם + ליקוי ענבר/נחושת כפול */
 html[data-theme="bronze"] {
@@ -266,6 +295,90 @@ html[data-theme="purple"] {
     --ambient-2: radial-gradient(76% 50% at 80% 100%, rgba(110, 50, 200, 0.24), transparent 62%);
 }
 
+/* Chrome — ערכת ברירת המחדל מ-v19.20: לבן נקי על אובסידיאן. משטחים כמו אובסידיאן;
+   ה-accent לבן, ולכן טקסט על מילוי accent כהה (--accent-text). צבעי מידע (שינה, HRV,
+   שרירים, ארוחות, "גירעון", אשכול) נשארים צבעוניים בכוונה. */
+html[data-theme="chrome"] {
+    --accent: #FFFFFF;
+    --accent-rgb: 255, 255, 255;
+    --accent-gradient: linear-gradient(135deg, #FFFFFF, #D6D6DC);
+    --accent-soft: rgba(255, 255, 255, 0.10);
+    --accent-dim: #A1A1A8;
+    --accent-text: #0A0A0A;
+    --accent-glow: 0 4px 22px rgba(255, 255, 255, 0.10);
+    --shimmer-accent: #FFFFFF;
+    --type-a: #F2F2F7;
+    --primary: #E5E5EA;
+    --primary-container: #C7C7CC;
+    --text: #EDEDED;
+    --primary-rgb: 229, 229, 234;
+    --glow-rgb: 255, 255, 255;
+    --accent-tint-rgb: 255, 255, 255;
+    --accent-ink: #FFFFFF;
+    --accent-ink-hi: #FFFFFF;
+    --accent-ink-pale: #FFFFFF;
+    --accent-ink-2: #FFFFFF;
+    --secondary-action: #FFFFFF;
+    --secondary-action-rgb: 255, 255, 255;
+    --brand-elite: #9A9AA2;
+    --ai-rgb: 255, 255, 255;             /* זהות AI נייטרלית */
+}
+
+/* לוגו, אווטאר וכפתור הבוט בכותרת */
+html[data-theme="chrome"] .brand-logo .brand-glowline {
+    background: linear-gradient(90deg, transparent, #8E8E93 25%, #FFFFFF 50%, #8E8E93 75%, transparent);
+    box-shadow: 0 0 8px rgba(255,255,255,0.45), 0 0 18px rgba(255,255,255,0.18);
+}
+html[data-theme="chrome"] #btn-settings { background: linear-gradient(135deg, #FFFFFF, #8E8E93 60%, rgba(255,255,255,0.35)); }
+html[data-theme="chrome"] .ai-header-btn { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.28); }
+
+/* טקסט לבן קשיח על מילוי accent → דיו כהה (אחרת לבן על לבן) */
+html[data-theme="chrome"] .action-card,
+html[data-theme="chrome"] .set-rec-apply,
+html[data-theme="chrome"] .chip.active,
+html[data-theme="chrome"] .chat-bubble.user,
+html[data-theme="chrome"] .bridge-btn--save,
+html[data-theme="chrome"] .stg-ai-save,
+html[data-theme="chrome"] .coach-refine-send,
+html[data-theme="chrome"] .bl-chip.active,
+html[data-theme="chrome"] .ed-btn--pri:not(:disabled):not(.is-off),
+html[data-theme="chrome"] .ed-check.on,
+html[data-theme="chrome"] .alias-check.on::after,
+html[data-theme="chrome"] .ai-avatar { color: var(--accent-text); }
+html[data-theme="chrome"] .ai-send-btn svg,
+html[data-theme="chrome"] .ai-avatar svg { stroke: var(--accent-text); }
+/* שבב פעיל בתוך מודל השקילה יושב על רקע שקוף — נשאר לבן */
+html[data-theme="chrome"] .bl-entry-nutri-chips .bl-chip.active { color: #FFFFFF; }
+
+/* מתגים: "דלוק" ירוק, כמו מתגי העורך (km-switch) */
+html[data-theme="chrome"] .stg-switch input:checked + .stg-switch-slider { background: var(--success); }
+
+/* הילות לבנות עדינות — עוצמת הכחול הייתה בוהקת מדי בלבן */
+html[data-theme="chrome"] .btn-main.primary-gradient,
+html[data-theme="chrome"] .freestyle-finish-btn { box-shadow: 0 10px 30px rgba(255,255,255,0.08); }
+html[data-theme="chrome"] #btn-submit-set,
+html[data-theme="chrome"] #summary-save-btn { box-shadow: 0 15px 40px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.2); }
+@keyframes pulseButtonChrome {
+    0%, 100% { transform: scale(1);    box-shadow: 0 15px 40px rgba(255,255,255,0.08); }
+    50%      { transform: scale(1.01); box-shadow: 0 15px 50px rgba(255,255,255,0.16); }
+}
+html[data-theme="chrome"] .pulse { animation-name: pulseButtonChrome; }
+html[data-theme="chrome"] .queue-pill.next { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.22); }
+html[data-theme="chrome"] #ui-week .wk-card-1 { background: radial-gradient(circle 80px at 0 0, rgba(255,255,255,0.16), transparent), var(--surface-2); }
+html[data-theme="chrome"] .history-pill,
+html[data-theme="chrome"] .ios-badge { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.22); }
+
+/* AI נייטרלי: במקום גרדיאנט אינדיגו */
+html[data-theme="chrome"] .stg-ai-bento { background: var(--surface-2) !important; border-color: var(--hairline) !important; }
+html[data-theme="chrome"] .stg-ai-label { color: var(--text-dim); }
+html[data-theme="chrome"] .ai-workout-ctx { background: rgba(255,255,255,0.05); }
+html[data-theme="chrome"] .btn-plateau-ai,
+html[data-theme="chrome"] .chat-food-chips-wrap { background: rgba(255,255,255,0.08); }
+html[data-theme="chrome"] .live-swipe-card { background: linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.06)); }
+
+/* "גירעון" הוא צבע מידע (ליד "תחזוקה" אפור ו"עודף" ירוק) — נשאר כחול */
+html[data-theme="chrome"] .bl-state-chip--cut { color: #79bbff; background: rgba(10, 132, 255, 0.16); }
+
 /* בורר ערכות צבעים — שבבים עגולים */
 .theme-picker {
     display: flex;
@@ -326,6 +439,10 @@ html[data-theme="purple"] {
 }
 .theme-chip.active .theme-chip-label {
     color: var(--text);
+}
+/* שבב הכרום: חצי לבן — ה-✓ הלבן צריך הילה כהה כדי להיראות גם על הלבן */
+.theme-chip[data-theme-id="chrome"].active .theme-chip-swatch::before {
+    text-shadow: 0 0 2px #000, 0 0 5px #000, 0 0 9px rgba(0,0,0,0.8);
 }
 
 /* Inter + Heebo — מאוחסנים מקומית ב-vendor/fonts/ ולא נטענים מ-Google Fonts.
@@ -737,7 +854,7 @@ body::before {
 }
 .brand-logo .brand-elite {
     font-weight: 700; font-size: 0.54rem; letter-spacing: 0.55em; margin-left: 0.55em;
-    color: #5a91c9; margin-top: 4.5px; text-transform: uppercase;
+    color: var(--brand-elite); margin-top: 4.5px; text-transform: uppercase;
 }
 
 /* ── SVG Icon Buttons ── */
@@ -1308,7 +1425,7 @@ body::before {
     font-family: inherit;
     font-size: 0.9em;
 }
-#set-notes:focus { outline: none; border-color: rgba(170,199,255,0.45); }
+#set-notes:focus { outline: none; border-color: rgba(var(--primary-rgb), 0.45); }
 #set-notes::placeholder { color: #52525b; }
 
 .btn-main {
@@ -1474,7 +1591,7 @@ body::before {
     font-size: 1.1em;
     cursor: pointer;
     pointer-events: auto;
-    box-shadow: 0 10px 30px rgba(62, 144, 255, 0.22);
+    box-shadow: 0 10px 30px rgba(var(--glow-rgb), 0.22);
     transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
 .freestyle-finish-btn .material-symbols-outlined { color: #0a0a0a; }
@@ -1555,6 +1672,8 @@ body::before {
     backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 
+/* v19.20: ההילה של כפתור הסיכום עברה מ-style inline לכאן, כדי שתלך אחרי הערכה */
+#summary-save-btn { box-shadow: 0 15px 40px rgba(var(--glow-rgb), 0.25), inset 0 1px 0 rgba(255,255,255,0.2); }
 #btn-submit-set {
     padding: 20px;
     font-size: 1.1em;
@@ -1568,7 +1687,7 @@ body::before {
     text-transform: uppercase;
     font-weight: 900;
     font-family: 'Heebo', 'Inter', sans-serif;
-    box-shadow: 0 15px 40px rgba(62,144,255,0.25), inset 0 1px 0 rgba(255,255,255,0.2);
+    box-shadow: 0 15px 40px rgba(var(--glow-rgb), 0.25), inset 0 1px 0 rgba(255,255,255,0.2);
     border: 1px solid rgba(255,255,255,0.18);
     margin-top: 0;
 }
@@ -1578,9 +1697,9 @@ body::before {
 }
 
 @keyframes pulseButton {
-    0%   { transform: scale(1);    box-shadow: 0 15px 40px rgba(62,144,255,0.25); }
-    50%  { transform: scale(1.01); box-shadow: 0 15px 50px rgba(62,144,255,0.4); }
-    100% { transform: scale(1);    box-shadow: 0 15px 40px rgba(62,144,255,0.25); }
+    0%   { transform: scale(1);    box-shadow: 0 15px 40px rgba(var(--glow-rgb), 0.25); }
+    50%  { transform: scale(1.01); box-shadow: 0 15px 50px rgba(var(--glow-rgb), 0.4); }
+    100% { transform: scale(1);    box-shadow: 0 15px 40px rgba(var(--glow-rgb), 0.25); }
 }
 
 @keyframes buttonGlow {
@@ -1624,7 +1743,7 @@ body::before {
 /* כל btn-main.primary-gradient — primary pill */
 .btn-main.primary-gradient {
     background: linear-gradient(90deg, var(--primary-container) 0%, var(--primary) 50%, var(--primary-container) 100%);
-    box-shadow: 0 10px 30px rgba(62,144,255,0.22);
+    box-shadow: 0 10px 30px rgba(var(--glow-rgb), 0.22);
     color: #0a0a0a;
 }
 
@@ -1645,15 +1764,15 @@ body::before {
 
 /* Badges & History Pill */
 .history-pill {
-    background: rgba(170,199,255,0.07); color: var(--primary);
+    background: rgba(var(--primary-rgb), 0.07); color: var(--primary);
     padding: 4px 12px; border-radius: var(--r-xs); font-size: 0.78em; font-weight: 600;
     margin-top: 4px; margin-bottom: 4px;
     display: none; text-align: center;
 }
 .badge-row { display: flex; gap: 8px; margin-bottom: 4px; align-items: center; }
 .ios-badge {
-    background: rgba(170,199,255,0.1); color: var(--primary);
-    border: 1px solid rgba(170,199,255,0.25);
+    background: rgba(var(--primary-rgb), 0.1); color: var(--primary);
+    border: 1px solid rgba(var(--primary-rgb), 0.25);
     padding: 2px 12px; border-radius: var(--r-md);
     font-size: 0.6em; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
 }
@@ -1669,10 +1788,10 @@ body::before {
 .set-rec-trigger-mini {
     width: 26px; height: 26px;
     display: inline-flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(94,92,230,0.14));
+    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(var(--ai-rgb),0.14));
     border: 1px solid rgba(var(--accent-rgb),0.45);
     border-radius: var(--r-pill);
-    color: #aac7ff;
+    color: var(--primary);
     cursor: pointer;
     padding: 0;
     transition: transform var(--dur-1) var(--ease), background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease);
@@ -1706,7 +1825,7 @@ body::before {
     display: flex; align-items: center; justify-content: center; gap: 8px;
     font-size: var(--fs-sm);
     font-weight: 900;
-    color: #aac7ff;
+    color: var(--primary);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
@@ -2043,7 +2162,7 @@ body::before {
     border-radius: var(--r-sm);
     padding: 8px 12px;
     text-align: right;
-    border-right: 2px solid rgba(170,199,255,0.35);
+    border-right: 2px solid rgba(var(--primary-rgb), 0.35);
 }
 .history-note-inline p {
     font-size: var(--fs-sm);
@@ -2070,7 +2189,7 @@ body::before {
 .cluster-queue-pills { display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .cluster-queue-pills::-webkit-scrollbar { display: none; }
 .queue-pill { flex-shrink: 0; background: rgba(255,255,255,0.06); border-radius: var(--r-pill); padding: 4px 12px; text-align: center; }
-.queue-pill.next { background: rgba(62,144,255,0.12); border: 1px solid rgba(62,144,255,0.3); }
+.queue-pill.next { background: rgba(var(--glow-rgb), 0.12); border: 1px solid rgba(var(--glow-rgb), 0.3); }
 .queue-pill-label { display: block; font-size: 0.5rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin-bottom: 1px; }
 .queue-pill.next .queue-pill-label { color: var(--primary); }
 .queue-pill-name { display: block; font-size: var(--fs-sm); font-weight: 700; color: rgba(255,255,255,0.5); text-transform: uppercase; white-space: nowrap; }
@@ -3222,7 +3341,7 @@ body::before {
     position: absolute;
     top: -60px; right: -60px;
     width: 200px; height: 200px;
-    background: rgba(127,175,255,0.06);
+    background: rgba(var(--accent-tint-rgb), 0.06);
     border-radius: var(--r-pill);
     filter: blur(40px);
     pointer-events: none;
@@ -3240,7 +3359,7 @@ body::before {
 }
 .rm-label-bar {
     width: 44px; height: 2px;
-    background: rgba(127,175,255,0.3);
+    background: rgba(var(--accent-tint-rgb), 0.3);
     border-radius: var(--r-pill);
     margin-top: 5px;
 }
@@ -3470,7 +3589,7 @@ body::before {
 }
 .ai-copy-divider { height: 1px; background: rgba(255,255,255,0.08); margin: 4px 0; }
 .ai-workout-ctx {
-    margin: 8px 14px 0; background: linear-gradient(135deg, rgba(var(--accent-rgb),0.12), rgba(94,92,230,0.08));
+    margin: 8px 14px 0; background: linear-gradient(135deg, rgba(var(--accent-rgb),0.12), rgba(var(--ai-rgb),0.08));
     border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: var(--r-sm);
     padding: 8px 12px; font-size: 11px; line-height: 1.6; flex-shrink: 0;
 }
@@ -3499,12 +3618,12 @@ body::before {
     display: inline-block; margin-top: 8px;
     font-family: 'Heebo', sans-serif; font-style: italic; font-weight: 800;
     font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase;
-    color: #8fb8ee; background: rgba(var(--accent-rgb),0.10);
+    color: var(--accent-ink); background: rgba(var(--accent-rgb),0.10);
     border: 1px solid rgba(var(--accent-rgb),0.32); border-radius: var(--r-pill);
     padding: 3px 11px; cursor: pointer;
     transition: transform var(--dur-1) var(--ease), background var(--dur-2) var(--ease), color var(--dur-2) var(--ease);
 }
-.chat-food-chip:active { transform: scale(0.94); background: rgba(var(--accent-rgb),0.22); color: #c5dcff; }
+.chat-food-chip:active { transform: scale(0.94); background: rgba(var(--accent-rgb),0.22); color: var(--accent-ink-hi); }
 .ai-typing {
     align-self: flex-start; display: flex; gap: 4px; align-items: center; padding: 12px 16px;
     background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.09);
@@ -3614,7 +3733,7 @@ body::before {
 .nutri-pill.active {
     background: rgba(var(--accent-rgb),0.16);
     border-color: rgba(var(--accent-rgb),0.55);
-    color: #aac7ff;
+    color: var(--primary);
     box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb),0.25);
 }
 /* יעד קלורי יומי — שורת קלט בבנטו של ה-Nutritional State */
@@ -3654,7 +3773,7 @@ body::before {
 .nutri-target-input input {
     width: 76px; padding: 4px 8px;
     font-family: inherit; font-size: var(--fs-xl); font-weight: 900; text-align: center;
-    color: #aac7ff;
+    color: var(--primary);
     background: rgba(var(--accent-rgb),0.12);
     border: 1px solid rgba(var(--accent-rgb),0.4);
     border-radius: var(--r-sm);
@@ -3663,7 +3782,7 @@ body::before {
 }
 .nutri-target-input input::-webkit-outer-spin-button,
 .nutri-target-input input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.nutri-target-input input::placeholder { color: rgba(170,199,255,0.4); }
+.nutri-target-input input::placeholder { color: rgba(var(--primary-rgb), 0.4); }
 .nutri-target-unit { font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); }
 .stg-nutri-meta {
     font-size: var(--fs-sm);
@@ -3864,9 +3983,9 @@ body::before {
 
 .secondary-action {
     border-radius: var(--r-pill) !important;
-    border: 1.5px solid rgba(93,186,255,0.38) !important;
-    color: #5DBAFF !important;
-    background: rgba(93,186,255,0.06) !important;
+    border: 1.5px solid rgba(var(--secondary-action-rgb), 0.38) !important;
+    color: var(--secondary-action) !important;
+    background: rgba(var(--secondary-action-rgb), 0.06) !important;
     width: calc(100% - 32px) !important;
     margin-left: auto !important;
     margin-right: auto !important;
@@ -4209,7 +4328,7 @@ body::before {
 #ui-week .menu-card:active { transform: scale(0.96); background: var(--surface-3); }
 
 /* per-card accent glow — radial-gradient (replaces ::after to avoid overflow/blur artifacts) */
-#ui-week .wk-card-1 { background: radial-gradient(circle 80px at 0 0, rgba(62,144,255,0.30), transparent), var(--surface-2); }
+#ui-week .wk-card-1 { background: radial-gradient(circle 80px at 0 0, rgba(var(--glow-rgb), 0.30), transparent), var(--surface-2); }
 #ui-week .wk-card-2 { background: radial-gradient(circle 80px at 0 0, rgba(var(--type-b-rgb),0.25), transparent), var(--surface-2); }
 #ui-week .wk-card-3 { background: radial-gradient(circle 80px at 0 0, rgba(var(--type-c-rgb),0.25), transparent), var(--surface-2); }
 #ui-week .wk-card-d { background: radial-gradient(circle 80px at 0 0, rgba(155,109,255,0.28), transparent), var(--surface-2); }
@@ -4272,7 +4391,7 @@ body::before {
     font-weight: 700;
     letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: rgba(170, 199, 255, 0.65);
+    color: rgba(var(--primary-rgb), 0.65);
 }
 
 .workout-screen-title {
@@ -4300,7 +4419,7 @@ body::before {
     text-align: right;
     box-sizing: border-box;
 }
-.obsidian-freestyle-card:hover  { border-color: rgba(170, 199, 255, 0.42); }
+.obsidian-freestyle-card:hover  { border-color: rgba(var(--primary-rgb), 0.42); }
 .obsidian-freestyle-card:active { transform: scale(0.98); }
 .obsidian-freestyle-card h3 { margin: 0; font-size: var(--fs-xl); font-weight: 900; }
 .obsidian-freestyle-card p  { margin: 5px 0 0; font-size: 0.83em; font-weight: 600; color: var(--primary); }
@@ -4379,7 +4498,7 @@ body::before {
 }
 .wt-next-tag {
     position: absolute; top: 14px; right: 14px; z-index: 1;
-    background: rgba(var(--accent-rgb), 0.18); color: #cfe3ff;
+    background: rgba(var(--accent-rgb), 0.18); color: var(--accent-ink-pale);
     border: 1px solid rgba(var(--accent-rgb), 0.45);
     font-size: var(--fs-xs); font-weight: 900; letter-spacing: 0.08em;
     padding: 5px 10px; border-radius: var(--r-pill);
@@ -4480,7 +4599,7 @@ body::before {
     border-radius: var(--r-pill); padding: 16px 20px; color: var(--text);
     font-family: inherit; font-size: var(--fs-lg); text-align: right; transition: border-color var(--dur-2) var(--ease);
 }
-.summary-note-input:focus { outline: none; border-color: rgba(170, 199, 255, 0.4); }
+.summary-note-input:focus { outline: none; border-color: rgba(var(--primary-rgb), 0.4); }
 .summary-note-input::placeholder { color: rgba(255,255,255,0.4); }
 
 .obsidian-card {
@@ -4906,7 +5025,7 @@ body::before {
     width: 28px; height: 28px;
     border-radius: var(--r-pill);
     background: rgba(94,92,230,0.15);
-    color: #aac7ff;
+    color: var(--primary);
     font-weight: 900;
     font-size: var(--fs-sm);
     display: flex;
@@ -5290,13 +5409,13 @@ body::before {
 
 .btn-plateau-ai {
     margin-top: 14px; width: 100%;
-    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(94,92,230,0.12));
+    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(var(--ai-rgb),0.12));
     border: 1px solid rgba(var(--accent-rgb),0.35); color: var(--accent);
     padding: 12px; border-radius: var(--r-md); font-weight: 700; font-size: var(--fs-md);
     display: flex; align-items: center; justify-content: center; gap: 8px;
     cursor: pointer; transition: var(--dur-2) var(--ease); font-family: 'Heebo', sans-serif;
 }
-.btn-plateau-ai:hover { background: linear-gradient(135deg, rgba(var(--accent-rgb),0.28), rgba(94,92,230,0.2)); }
+.btn-plateau-ai:hover { background: linear-gradient(135deg, rgba(var(--accent-rgb),0.28), rgba(var(--ai-rgb),0.2)); }
 .btn-plateau-ai:disabled { opacity: var(--opacity-disabled); cursor: wait; }
 .plateau-ai-result {
     margin-top: 12px; padding: 12px 12px;
@@ -5597,7 +5716,7 @@ body.live-mode-active { overflow: hidden; }
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;  /* מונע overflow מעבר ל-viewport — padding כלול ב-100% */
-    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(94,92,230,0.10));
+    background: linear-gradient(135deg, rgba(var(--accent-rgb),0.18), rgba(var(--ai-rgb),0.10));
     border: 1px solid rgba(var(--accent-rgb),0.28);
     border-radius: var(--r-md);
     padding: 20px;
@@ -6136,14 +6255,14 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
     font-family: 'Heebo', sans-serif;
     font-style: italic; font-weight: 800;
     font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase;
-    color: #8fb8ee; line-height: 1.5;
+    color: var(--accent-ink); line-height: 1.5;
     background: rgba(var(--accent-rgb),0.10);
     border: 1px solid rgba(var(--accent-rgb),0.32);
     border-radius: var(--r-pill);
     padding: 2px 9px; cursor: pointer;
     transition: transform var(--dur-1) var(--ease), background var(--dur-2) var(--ease), color var(--dur-2) var(--ease);
 }
-.live-rec-trigger:active { transform: scale(0.92); background: rgba(var(--accent-rgb),0.22); color: #c5dcff; }
+.live-rec-trigger:active { transform: scale(0.92); background: rgba(var(--accent-rgb),0.22); color: var(--accent-ink-hi); }
 .live-rec-trigger[disabled] { opacity: var(--opacity-disabled); cursor: wait; }
 
 /* Edit sheet body */
@@ -6551,7 +6670,7 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
     background: rgba(var(--accent-rgb),0.10);
     border: 1px solid rgba(var(--accent-rgb),0.30);
     border-radius: var(--r-pill);
-    font-size: var(--fs-sm); font-weight: 700; color: #aac7ff;
+    font-size: var(--fs-sm); font-weight: 700; color: var(--primary);
     cursor: pointer; align-self: flex-start;
     transition: background var(--dur-1) var(--ease);
 }
@@ -6564,7 +6683,7 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
 /* קישור "i" בתוך בורר הטווח */
 .bl-tdee-info-link {
     display: inline-flex; align-items: center; gap: 4px;
-    font-size: var(--fs-sm); font-weight: 700; color: #aac7ff;
+    font-size: var(--fs-sm); font-weight: 700; color: var(--primary);
     cursor: pointer; margin-bottom: 16px;
 }
 .bl-tdee-info-link .material-symbols-outlined { font-size: var(--fs-xl); }
@@ -6586,7 +6705,7 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
 }
 /* מספר הימים בטבלת השיטות — לחיץ לפתיחת אותו בורר */
 .bl-tdee-days-tap {
-    cursor: pointer; color: #aac7ff; font-weight: 700;
+    cursor: pointer; color: var(--primary); font-weight: 700;
     text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
 }
 .bl-tdee-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: var(--fs-sm); }
@@ -6638,7 +6757,7 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
 .bl-row-meta { display: flex; align-items: center; gap: 8px; }
 .bl-row-fat { font-size: var(--fs-md); font-weight: 700; color: var(--text); }
 .bl-state-chip { font-size: var(--fs-xs); font-weight: 700; padding: 4px 8px; border-radius: var(--r-pill); }
-.bl-state-chip--cut { color: #79bbff; background: rgba(var(--accent-rgb),0.16); }
+.bl-state-chip--cut { color: var(--accent-ink-2); background: rgba(var(--accent-rgb),0.16); }
 .bl-state-chip--maintenance { color: #c7c7cc; background: rgba(142,142,147,0.18); }
 .bl-state-chip--surplus { color: #5be584; background: rgba(var(--success-rgb),0.16); }
 
@@ -6653,7 +6772,7 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
 }
 .bl-entry-btn:active { transform: scale(0.97); background: rgba(255,255,255,0.12); }
 .bl-entry-btn .material-symbols-outlined { font-size: var(--fs-xl); }
-.bl-entry-btn--accent { color: #79bbff; background: rgba(var(--accent-rgb),0.12); border-color: rgba(var(--accent-rgb),0.3); }
+.bl-entry-btn--accent { color: var(--accent-ink-2); background: rgba(var(--accent-rgb),0.12); border-color: rgba(var(--accent-rgb),0.3); }
 .bl-entry-btn--accent:active { background: rgba(var(--accent-rgb),0.2); }
 
 /* List expand toggle */
@@ -6738,7 +6857,7 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
 
 /* OCR hint inside entry modal */
 .bl-ocr-hint { font-size: var(--fs-md); font-weight: 600; padding: 8px 12px; border-radius: var(--r-sm); margin-bottom: 14px; text-align: center; }
-.bl-ocr-hint--loading { background: rgba(var(--accent-rgb),0.12); color: #79bbff; }
+.bl-ocr-hint--loading { background: rgba(var(--accent-rgb),0.12); color: var(--accent-ink-2); }
 .bl-ocr-hint--ok { background: rgba(var(--success-rgb),0.12); color: var(--secondary); }
 .bl-ocr-hint--err { background: rgba(var(--danger-soft-rgb),0.12); color: var(--danger-soft); }
 
@@ -7882,7 +8001,7 @@ input[type="date"].bl-entry-row-input::-webkit-calendar-picker-indicator { opaci
 .bl-entry-nutri-chips .bl-chip { padding: 8px 0; font-size: var(--fs-sm); }
 /* נבחר — סגנון אחיד לכל המצבים (טינט accent כהה, קריא מיד מול הלא-נבחרים) */
 .bl-entry-nutri-chips .bl-chip.active {
-    background: rgba(var(--accent-rgb),0.16); border-color: rgba(var(--accent-rgb),0.35); color: #79bbff;
+    background: rgba(var(--accent-rgb),0.16); border-color: rgba(var(--accent-rgb),0.35); color: var(--accent-ink-2);
 }
 
 /* פוטר — ביטול/מחיקה בשורה אחת */

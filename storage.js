@@ -64,6 +64,13 @@ function _writeLastWeight(legacy, byMode, exName, weight, mode, defaultMode) {
 }
 // WMWEIGHT-END
 
+
+// SESSIONWORKOUT-START
+function _sessionIsWorkout(saved) {
+    return !!(saved && saved.state && saved.state.workoutStartTime);
+}
+// SESSIONWORKOUT-END
+
 const StorageManager = {
     KEY_WEIGHTS:      'gympro_weights',
     KEY_WEIGHTS_MODE: 'gympro_weights_mode',  // { exName: { kg, plates } } — משקל אחרון לפי יחידה
@@ -371,6 +378,12 @@ const StorageManager = {
 
     hasActiveSession() {
         return !!localStorage.getItem(this.KEY_SESSION);
+    },
+
+    // אימון שהתחיל בפועל — לא כל session שמור. העורך שומר session בלי workoutStartTime
+    // (ראה checkRecovery), ולכן hasActiveSession לבדו חוסם פעולות גם מחוץ לאימון.
+    hasWorkoutInProgress() {
+        try { return _sessionIsWorkout(this.getSessionState()); } catch (e) { return false; }
     },
 
     getSessionState() {

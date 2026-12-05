@@ -4,7 +4,12 @@
 
 ---
 
-## גרסה נוכחית: 19.21.1
+## גרסה נוכחית: 19.21.2
+
+### v19.21.2 — שינוי שם נחסם בטעות ב"באמצע אימון"
+`hasActiveSession()` = קיום מפתח session, אבל העורך שומר session בלי `workoutStartTime` (checkRecovery מנקה
+אותו רק בעלייה). לכן החסימה מתוך העורך תמיד נדלקה. חסימות "באמצע אימון" חייבות `hasWorkoutInProgress()`
+(יש `workoutStartTime`), לא `hasActiveSession()`. בדיקה: `test/rename-guard.test.js`.
 
 ### v19.21.1 — נגזר מה-TM של התרגיל עצמו + שינוי שם תרגיל מעביר היסטוריה ו-TM
 נגזר: `tmDerived = { pct }`; המשקל = ה-TM של **אותו תרגיל** × pct (v19.21.0 לקח TM של תרגיל אחר — טעות

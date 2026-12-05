@@ -1437,19 +1437,21 @@
                 <div class="confirm-bg-hero" aria-hidden="true">
                     <img loading="lazy" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAGa9NKVSOWKyzuyTrcOIrBAhQMAXYoUT5GNgrE7ToFb8XH9xljYeKmzElTEZ5MFsRx6CegBWuPcmY3zlP_Vi4rr7wAmrSSrXaXfMq6ncbCbg0cmbpXq183V6xLY6TA4WJ6MhmgqtV3RAE_IxWjAOZChrVvfhp-HGDcKgfpNzLuEI2T3oxOKzsvpByL4h4kjEKEPkE2OnLn1CERdSvBXWbsQZA2qJ80IeOpGLyOiaZ3DQBxIITzfQECAYviy3ELAcjVxEvyhiepwD8=w800" alt="">
                 </div>
-                <div class="confirm-fixed-top">
+                <!-- v19.20.1: מסך ביניים — הצעה B (יעד היום בכרטיס, התחל כפעולה ראשית, היסטוריה כשבבים) -->
+                <div class="confirm-fixed-top cf-b">
                     <div id="confirm-ex-counter" class="text-sm color-accent font-semi mb-xs" style="display:none;"></div>
-                    <p>התרגיל הבא:</p>
+                    <p id="confirm-ex-eyebrow" class="cf-eyebrow">התרגיל הבא</p>
                     <h2 id="confirm-ex-name"></h2>
-                    <div id="confirm-ex-config" class="sub-text mt-neg-sm mb-lg text-xs color-accent"></div>
-                    <button class="btn-main primary-gradient" onclick="confirmExercise(true)">התחל אימון</button>
-                    <div class="secondary-buttons-grid">
-                        <button class="control-btn passive-action" onclick="confirmExercise(false)"><span class="material-symbols-outlined ctrl-icon">block</span><span class="ctrl-label">דלג</span></button>
-                        <button id="btn-swap-confirm" class="control-btn outline-action" onclick="openSwapMenu()"><span class="material-symbols-outlined ctrl-icon">swap_horiz</span><span class="ctrl-label">החלף</span></button>
-                        <button id="btn-add-exercise" class="control-btn outline-action" onclick="interruptWorkout()"><span class="material-symbols-outlined ctrl-icon">add_circle</span><span class="ctrl-label">הוסף</span></button>
+                    <div id="confirm-ex-config" class="cf-pills"></div>
+                    <div id="confirm-ex-target" class="cf-card" style="display:none;"></div>
+                    <button class="cf-start" onclick="confirmExercise(true)">התחל</button>
+                    <div class="secondary-buttons-grid cf-sec">
+                        <button class="cf-sec-btn cf-sec-btn--skip" onclick="confirmExercise(false)">דלג</button>
+                        <button id="btn-swap-confirm" class="cf-sec-btn" onclick="openSwapMenu()">החלף</button>
+                        <button id="btn-add-exercise" class="cf-sec-btn" onclick="interruptWorkout()">הוסף</button>
                     </div>
                 </div>
-                <div id="history-container" class="w-100 mt-lg"></div>
+                <div id="history-container" class="w-100 cf-hist-host"></div>
             </div>
 
             <div id="ui-cluster-rest" class="screen flex-center">

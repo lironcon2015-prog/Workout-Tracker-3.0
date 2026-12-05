@@ -2696,8 +2696,10 @@ function showConfirmScreen(forceExName = null) {
                           : exCount === 2 ? "סופרסט (Superset)"
                           : "סבב / מעגל (Cluster)";
         document.getElementById('confirm-ex-name').innerText = headingName;
-        document.getElementById('confirm-ex-config').innerText = `סבב ${state.clusterRound} מתוך ${state.activeCluster.rounds} • ${exCount} תרגילים`;
-        document.getElementById('confirm-ex-config').style.display = 'block';
+        document.getElementById('confirm-ex-eyebrow').innerText = 'הסבב הבא';
+        document.getElementById('confirm-ex-config').innerHTML = `<span class="cf-pill">סבב ${state.clusterRound} מתוך ${state.activeCluster.rounds} · ${exCount} תרגילים</span>`;
+        document.getElementById('confirm-ex-config').style.display = 'flex';
+        document.getElementById('confirm-ex-target').style.display = 'none';
 
         const historyContainer = document.getElementById('history-container');
         // 4+ תרגילים → רשימה גלילה כדי שלא ידחפו את הכפתורים מחוץ למסך
@@ -2744,18 +2746,20 @@ function showConfirmScreen(forceExName = null) {
 
     document.getElementById('confirm-ex-name').innerText = exData.name;
     const configDiv = document.getElementById('confirm-ex-config');
+    const eyebrow = document.getElementById('confirm-ex-eyebrow');
+    const planList = state.workouts[state.type] || [];
+    const isPlanFlow = !!currentPlanItem && !state.clusterMode && !state.isFreestyle && !state.isExtraPhase && !state.isInterruption;
+    eyebrow.innerText = isPlanFlow ? `התרגיל הבא · ${state.exIdx + 1} מתוך ${planList.length}` : 'התרגיל הבא';
 
+    const tmNow = (currentPlanItem && currentPlanItem.isMain && !state.clusterMode) ? _displayTM(exName) : null;
     if (state.clusterMode) {
-        configDiv.innerHTML = `חלק מסבב (${state.clusterRound}/${state.activeCluster.rounds})`;
-        configDiv.style.display = 'block';
-    } else if (currentPlanItem) {
-        if (currentPlanItem.isMain) {
-            const tm = _displayTM(exName);
-            configDiv.innerHTML = tm != null ? `MAIN · TM ${tm}kg` : "MAIN (מחושב 1RM)";
-        }
-        else configDiv.innerHTML = `תוכנית: ${currentPlanItem.sets} סטים`;
-        configDiv.style.display = 'block';
+        configDiv.innerHTML = `<span class="cf-pill">חלק מסבב · ${state.clusterRound}/${state.activeCluster.rounds}</span>`;
+        configDiv.style.display = 'flex';
+    } else if (currentPlanItem && currentPlanItem.isMain) {
+        configDiv.innerHTML = `<span class="cf-pill cf-pill--main"><span dir="ltr">MAIN</span> · ${tmNow != null ? `<span dir="ltr">TM ${tmNow}kg</span>` : 'בלי TM מוגדר'}</span>`;
+        configDiv.style.display = 'flex';
     } else {
+        configDiv.innerHTML = '';
         configDiv.style.display = 'none';
     }
 
@@ -2772,11 +2776,30 @@ function showConfirmScreen(forceExName = null) {
 
     const historyContainer = document.getElementById('history-container');
     historyContainer.innerHTML = "";
+    const performances = (typeof getLastPerformances === 'function') ? getLastPerformances(exName, 5) : [];
 
-    if (typeof getLastPerformances === 'function') {
-        const performances = getLastPerformances(exName, 5);
-        _renderHistoryPager(historyContainer, performances, { title: 'ביצוע קודם' });
+    // כרטיס "היום" — רק לתרגיל מהתוכנית (לא סבב/חופשי/הוספה)
+    const targetEl = document.getElementById('confirm-ex-target');
+    if (isPlanFlow) {
+        const wk = parseInt(state.week);
+        const model = _confirmTargetModel(currentPlanItem, {
+            tm: tmNow,
+            scheme: WENDLER_531_SCHEME[wk] || WENDLER_531_SCHEME[1],
+            cutCap: _cutCapMainActive() ? CUT_MAIN_SET_CAP : null,
+            restSec: currentPlanItem.restTime || exData.restTime || 90,
+            rangeLabel: _repRangeLabel(_repRangeOf(currentPlanItem))
+        });
+        const top = performances.length ? _histTopSet(performances[0].sets) : null;
+        targetEl.innerHTML = `
+            <div class="cf-lbl"><span>היום</span><span>מנוחה ${_fmtRest(model.rest)}</span></div>
+            <div class="cf-target">${model.big != null ? `<b>${model.big}</b>` : ''}<span dir="rtl">${model.unit ? model.unit + (model.line.startsWith('×') ? ' ' : ' · ') : ''}${model.line}</span></div>
+            ${top ? `<div class="cf-sub">פעם קודמת <bdi dir="ltr">${top.w}kg × ${top.r}</bdi></div>` : ''}`;
+        targetEl.style.display = 'block';
+    } else {
+        targetEl.style.display = 'none';
     }
+
+    _renderHistoryPager(historyContainer, performances, { title: 'ביצוע קודם' });
 
     navigate('ui-confirm');
     StorageManager.saveSessionState();
@@ -6343,6 +6366,48 @@ function _repDefaultFromRange(r, lastReps) {
 }
 // REPRANGE-END
 
+// CONFIRMTARGET-START — בלוק טהור, נבדק ב-test/confirm-target.test.js (אל תסיר את הסמנים)
+// כרטיס "היום" במסך הביניים: רק מה שידוע לפני שהתרגיל התחיל. לתרגיל רגיל אין ניחוש משקל —
+// המשקל נקבע במסך הסט; מוצג משקל רק כשהתוכנית קובעת אותו (targetWeight).
+// ctx: { tm, scheme:{pct:[]}, cutCap, restSec, rangeLabel }
+function _confirmTargetModel(item, ctx) {
+    if (!item) return null;
+    const m = { rest: ctx.restSec || 90, big: null, unit: '', line: '' };
+    if (item.isMain) {
+        if (ctx.tm == null || !ctx.scheme) { m.line = 'המשקל יחושב מה-1RM שתזין'; return m; }
+        let ws = ctx.scheme.pct.map(p => Math.round((ctx.tm * p) / 2.5) * 2.5);   // כמו applyRMAndStart
+        if (ctx.cutCap && ws.length > ctx.cutCap) ws = ws.slice(0, ctx.cutCap);
+        m.big = Math.max(...ws); m.unit = 'ק״ג'; m.line = `סט עליון · ${ws.length} סטים`;
+        return m;
+    }
+    const n = item.sets || 0;
+    const hasW = Number(item.targetWeight) > 0 && item.weightMode !== 'bw';
+    if (hasW) {
+        m.big = item.targetWeight; m.unit = item.weightMode === 'plates' ? 'פלטות' : 'ק״ג';
+        m.line = `${n} סטים × ${ctx.rangeLabel}`;
+    } else {
+        m.big = n; m.unit = 'סטים'; m.line = `× ${ctx.rangeLabel} חזרות`;
+    }
+    return m;
+}
+// הסט הכבד בביצוע (רק ק"ג; דרופ = המקטע הראשון בלבד). null אם אין סט במשקל.
+function _histTopSet(sets) {
+    let best = null;
+    (sets || []).forEach(str => {
+        const m = String(str).split('⤵')[0].match(/^\s*([\d.]+)\s*kg\s*x\s*(\d+)/i);
+        if (!m) return;
+        const w = parseFloat(m[1]), r = parseInt(m[2], 10);
+        if (!best || w > best.w || (w === best.w && r > best.r)) best = { w, r };
+    });
+    return best;
+}
+function _fmtRest(sec) {
+    sec = Math.round(Number(sec) || 0);
+    if (sec < 60) return sec + ' ש׳';
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+// CONFIRMTARGET-END
+
 // פירוק string סט בפורמט "Wkg x R (RIR X) | Note: text"
 function _parseHistorySetStr(setStr) {
     let weight = '-', reps = '-', rir = '-', note = '';
@@ -6365,7 +6430,9 @@ function _parseHistorySetStr(setStr) {
     return { weight, reps, rir, note };
 }
 
-// pager לתצוגת היסטוריית תרגיל — דפדוף בין עד 5 ביצועים אחרונים
+// pager לתצוגת היסטוריית תרגיל — דפדוף בין עד 5 ביצועים אחרונים.
+// v19.20.1 (הצעה B): סטים כשבבים ברשת 3 עמודות; הערה מסומנת בנקודה ונפתחת בגיליון.
+// משמש את מסך הביניים ואת מגירת ההיסטוריה באמצע סט.
 function _renderHistoryPager(containerEl, performances, opts = {}) {
     if (!performances || !performances.length) {
         containerEl.innerHTML = `<p class="color-dim text-sm text-center">אין ביצוע קודם בארכיון</p>`;
@@ -6375,55 +6442,72 @@ function _renderHistoryPager(containerEl, performances, opts = {}) {
     let idx = 0; // 0 = החדש ביותר
     const render = () => {
         const perf = performances[idx];
-        let rowsHtml = "";
+        const chips = [];
         perf.sets.forEach((setStr, i) => {
-            // שורה יכולה להכיל דרופים משורשרים — כל מקטע מוצג בשורה משלו,
-            // הדרופים מסומנים D1/D2 ולא מקדמים את מונה הסטים
-            const segments = String(setStr).split(DROP_ARROW);
-            segments.forEach((seg, segIdx) => {
+            // דרופים משורשרים — כל מקטע שבב משלו, מסומן D1/D2 ולא מקדם את מונה הסטים
+            String(setStr).split(DROP_ARROW).forEach((seg, segIdx) => {
                 const { weight, reps, rir, note } = _parseHistorySetStr(seg.trim());
+                const main = (weight !== '-' && reps !== '-') ? `${weight}×${reps}` : seg.trim();
                 const rirNum = parseFloat(rir);
-                const rirClass = (rir !== '-' && rirNum <= 0) ? 'rir-val rir-orange' : 'rir-val rir-green';
-                rowsHtml += `
-                    <div class="history-row${segIdx ? ' history-row--drop' : ''}">
-                        <div class="history-col set-idx">${segIdx ? 'D' + segIdx : i + 1}</div>
-                        <div class="history-col">${weight}</div>
-                        <div class="history-col">${reps}</div>
-                        <div class="history-col ${rirClass}">${rir}</div>
-                    </div>`;
-                if (note && opts.showNotes !== false) {
-                    rowsHtml += `<div class="history-note-inline"><div><p>${note}</p></div></div>`;
-                }
+                const rirTxt = rir !== '-' ? `RIR ${rir}` : '';
+                const subTxt = [segIdx ? 'D' + segIdx : '', rirTxt].filter(Boolean).join(' · ');
+                chips.push({ main, sub: subTxt, rirHard: rir !== '-' && rirNum <= 0, note: opts.showNotes === false ? '' : note,
+                             label: `סט ${i + 1}${segIdx ? ' · D' + segIdx : ''}`, rir: rirTxt, drop: !!segIdx });
             });
         });
+        const chipsHtml = chips.map((c, k) => `
+            <button type="button" class="hist-chip${c.note ? ' has-note' : ''}${c.drop ? ' is-drop' : ''}" data-k="${k}"${c.note ? '' : ' tabindex="-1"'}>
+                ${c.note ? '<span class="hist-chip-dot"></span>' : ''}
+                <span class="hist-chip-main" dir="ltr">${escapeHtml(c.main)}</span>
+                ${c.sub ? `<small class="${c.rirHard ? 'rir-hard' : ''}">${escapeHtml(c.sub)}</small>` : ''}
+            </button>`).join('');
 
         const hasOlder = idx < performances.length - 1;
         const hasNewer = idx > 0;
-        const titleHtml = opts.title ? `<div class="history-separator"></div><div class="history-section-title">${opts.title}</div>` : '';
+        const hasNotes = chips.some(c => c.note);
+        const info = [opts.title, perf.date || '—', `${idx + 1}/${performances.length}`].filter(Boolean).join(' · ');
 
         containerEl.innerHTML = `
-            <div class="history-card-container">
-                <div class="history-nav">
+            <div class="hist-b">
+                <div class="hist-b-nav">
                     <button class="history-nav-btn" data-act="older" ${!hasOlder ? 'disabled' : ''} aria-label="ביצוע ישן יותר">›</button>
-                    <div class="history-nav-info">
-                        <div class="nav-date">${perf.date || '—'}</div>
-                        <div class="nav-counter">${idx + 1} / ${performances.length}</div>
-                    </div>
+                    <div class="hist-b-info">${escapeHtml(info)}</div>
                     <button class="history-nav-btn" data-act="newer" ${!hasNewer ? 'disabled' : ''} aria-label="ביצוע חדש יותר">‹</button>
                 </div>
-                ${titleHtml}
-                <div class="history-header">
-                    <div>סט</div><div>משקל</div><div>חזרות</div><div>RIR</div>
-                </div>
-                <div class="history-list">${rowsHtml}</div>
+                <div class="hist-b-grid">${chipsHtml}</div>
+                ${hasNotes ? '<div class="hist-b-hint">נקודה צהובה = יש הערה. לחיצה פותחת.</div>' : ''}
             </div>`;
 
         const olderBtn = containerEl.querySelector('[data-act="older"]');
         const newerBtn = containerEl.querySelector('[data-act="newer"]');
         if (olderBtn) olderBtn.onclick = () => { if (idx < performances.length - 1) { idx++; render(); haptic('light'); } };
         if (newerBtn) newerBtn.onclick = () => { if (idx > 0) { idx--; render(); haptic('light'); } };
+        containerEl.querySelectorAll('.hist-chip.has-note').forEach(btn => {
+            btn.onclick = () => { const c = chips[+btn.dataset.k]; _openHistNoteSheet(`${perf.date || ''} · ${c.label}`, c.main, c.rir, c.note); };
+        });
     };
     render();
+}
+
+// גיליון הערה של סט היסטורי — נפתח מעל כל מסך (גם מעל מגירת ההיסטוריה וה-Live)
+function _openHistNoteSheet(title, main, rir, note) {
+    _closeHistNoteSheet();
+    const ov = document.createElement('div');
+    ov.className = 'hist-note-ov'; ov.id = 'hist-note-ov';
+    ov.innerHTML = `<div class="hist-note-sheet" role="dialog" aria-label="הערה">
+        <div class="hist-note-grab"></div>
+        <div class="hist-note-title">${escapeHtml(title)}</div>
+        <div class="hist-note-set"><b dir="ltr">${escapeHtml(main)}</b>${rir ? `<span>${escapeHtml(rir)}</span>` : ''}</div>
+        <div class="hist-note-text">${escapeHtml(note)}</div>
+    </div>`;
+    ov.onclick = (e) => { if (e.target === ov) _closeHistNoteSheet(); };
+    ov.querySelector('.hist-note-grab').onclick = _closeHistNoteSheet;
+    document.body.appendChild(ov);
+    haptic('light');
+}
+function _closeHistNoteSheet() {
+    const ov = document.getElementById('hist-note-ov');
+    if (ov) ov.remove();
 }
 
 function openHistoryDrawer() {

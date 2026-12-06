@@ -36,8 +36,8 @@ function autoSaveConfigToCloud() {
     if (!FirebaseManager._isSyncArmed()) return;   // מצב לא-מסומן: דילוג שקט (הגנת ענן) — לא כשל
     FirebaseManager.saveConfigToCloud().then(ok => {
         // הצלחה = שקט (הודעת ההצלחה רק הפריעה). רק כשל אמיתי מציג טוסט.
-        if (!ok && typeof showCloudToast === 'function') {
-            showCloudToast('שמירת נתונים לענן נכשלה — ' + FirebaseManager.describeSyncFailure('config'), false);
+        if (!ok && typeof notifyCloudSaveFailure === 'function') {
+            notifyCloudSaveFailure(ok, 'config', 'שמירת נתונים לענן');
         }
     });
 }

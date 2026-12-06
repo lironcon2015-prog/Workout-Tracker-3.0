@@ -104,6 +104,7 @@ async function maybeShowCloudSyncBanner() {
         if (failed.length) {
             const why = failed.some(s => sync[s + 'Err'] === 'size') ? ' (מסמך גדול מדי)'
                       : failed.some(s => sync[s + 'Err'] === 'data') ? ' (מבנה נתונים שהענן דוחה)'
+                      : failed.every(s => sync[s + 'Err'] === 'timeout') ? ' (הענן לא אישר בזמן — ממתין בתור)'
                       : sync[failed[0] + 'ErrMsg'] ? ' (' + sync[failed[0] + 'ErrMsg'] + ')' : '';
             txt.textContent = 'הגיבוי לענן נכשל: ' + failed.map(s => labels[s]).join(', ') + why +
                               _syncFailSince(sync, failed) + '. הנתונים נשמרו במכשיר אך לא בענן.';
@@ -119,9 +120,30 @@ async function maybeShowCloudSyncBanner() {
 
 // דיווח כשל שמירה לענן מנקודות סנכרון-רקע — כשל לעולם לא שקט (v17.15).
 // דילוג מכוון (Firebase לא מוגדר / sync לא חמוש) איננו כשל ולכן לא מדווח.
+// v19.22.2: timeout אינו כשל סופי — הכתיבה ממתינה בתור של ה-SDK ובדרך כלל נסגרת לבד.
+// לכן לא מתריעים מיד: מחדשים את החיבור לענן, מנסים שוב אחרי 30ש', ומתריעים רק
+// אם הכשל שרד. כשל מכל סוג אחר (גודל/מבנה/הזדהות) מוצג מיד, כמו קודם.
+const CLOUD_TIMEOUT_RECHECK_MS = 30000;
+const _cloudTimeoutRecheck = {};
 function notifyCloudSaveFailure(ok, store, label) {
     if (ok || typeof FirebaseManager === 'undefined') return;
     if (!FirebaseManager.isConfigured() || !FirebaseManager._isSyncArmed()) return;
+    if (FirebaseManager.getSyncStatus()[store + 'Err'] === 'timeout') {
+        if (_cloudTimeoutRecheck[store]) return;   // בדיקה חוזרת כבר מתוזמנת למסלול
+        _cloudTimeoutRecheck[store] = setTimeout(() => {
+            delete _cloudTimeoutRecheck[store];
+            const st = FirebaseManager.getSyncStatus();
+            if (st[store + 'Ok'] !== false) return;   // נסגר בינתיים (שמירה אחרת הצליחה)
+            FirebaseManager.refreshNetwork()
+                .then(() => FirebaseManager[FirebaseManager._SYNC_FNS[store]]())
+                .then(ok2 => {
+                    if (ok2) { if (typeof updateFirebaseStatus === 'function') updateFirebaseStatus(); return; }
+                    showCloudToast('' + label + ' נכשל — ' + FirebaseManager.describeSyncFailure(store), false);
+                })
+                .catch(() => {});
+        }, CLOUD_TIMEOUT_RECHECK_MS);
+        return;
+    }
     showCloudToast('' + label + ' נכשל — ' + FirebaseManager.describeSyncFailure(store), false);
 }
 
@@ -538,8 +560,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // חזרה לאפליקציה מהרקע (PWA ב-iOS נשאר בזיכרון) = "כניסה" — משיכת Health שקטה.
 // force=true: כל העלאה לפרונט מושכת מחדש, גם אם האפליקציה לא נסגרה (עוקף throttle).
+// חידוש ערוץ Firestore בחזרה מהרקע — רק אחרי היעדרות אמיתית (ערוץ שמת בהקפאה);
+// מעבר קצר לא מצדיק פתיחת ערוץ מחדש. ראה FirebaseManager.refreshNetwork.
+const FS_REFRESH_AFTER_HIDDEN_MS = 20000;
+let _appHiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+        if (_appHiddenAt && Date.now() - _appHiddenAt > FS_REFRESH_AFTER_HIDDEN_MS &&
+            typeof FirebaseManager !== 'undefined' && typeof FirebaseManager.refreshNetwork === 'function') {
+            FirebaseManager.refreshNetwork();
+        }
+        _appHiddenAt = 0;
         syncHealthNutrition(false, true); _refreshSettingsIfOpen(); _retryCloudSyncSilently();
         // ירייה בודדת בחזרה לפרונט הייתה הבאג: אקספורט ידני ב-HAE נבנה ונשלח
         // שניות אחרי שהמשתמש כבר חזר לאפליקציה, והמשיכה היחידה הקדימה אותו.
@@ -548,6 +579,7 @@ document.addEventListener('visibilitychange', () => {
     }
     // ביציאה מהאפליקציה — דחיפת snapshot טרי לווידג'ט (beacon, שורד סגירת דף)
     if (document.visibilityState === 'hidden') {
+        _appHiddenAt = Date.now();
         StorageManager.pushWidgetSnapshotBeacon();
         _afterConnectionChange();   // שינוי חיבורים שנעשה בסשן — לא יוצאים בלי גיבוי
         _flushAIHistoryOnExit();    // שיחה פתוחה לא יוצאת מהמכשיר בלי גיבוי
@@ -5649,8 +5681,7 @@ async function copyResult() {
     if (typeof FirebaseManager !== 'undefined' && FirebaseManager.isConfigured()) {
         FirebaseManager.saveArchiveToCloud().then(ok => {
             if (ok) { showCloudToast('ארכיון נשמר בענן', true); return; }
-            if (!FirebaseManager._isSyncArmed()) return;
-            showCloudToast('שגיאה בשמירת ארכיון לענן — ' + FirebaseManager.describeSyncFailure('archive'), false);
+            notifyCloudSaveFailure(ok, 'archive', 'שמירת ארכיון לענן');
         });
     }
 

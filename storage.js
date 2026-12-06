@@ -2856,6 +2856,7 @@ const FirebaseManager = {
         catch { try { return JSON.stringify(obj).length; } catch { return 0; } }
     },
 
+    // SYNCERR-START — בלוק טהור, נבדק ב-test/sync-err.test.js (אל תסיר את הסמנים)
     // זיהוי שגיאת "מסמך גדול מדי" של Firestore (invalid-argument על חריגת ~1MB)
     _isDocTooLarge(e) {
         const msg = String((e && e.message) || e || '');
@@ -2871,10 +2872,32 @@ const FirebaseManager = {
         return /nested array|invalid data|unsupported field value/i.test(msg);
     },
 
-    // סיווג כשל כתיבה אחד לכל המסלולים — 'size' | 'data' | 'other'
-    _syncErrType(e) {
-        return this._isDocTooLarge(e) ? 'size' : this._isInvalidData(e) ? 'data' : 'other';
+    // ‏timeout: הכתיבה לא אושרה תוך WRITE_TIMEOUT_MS. זה **אינו** כשל רשת ואינו
+    // ביטול — עם persistence הכתיבה נשארת בתור של ה-SDK ונשלחת כשהחיבור לענן חוזר.
+    // ב-iOS זה קורה בעיקר אחרי חזרה מהרקע (ערוץ ה-WebChannel מת בזמן ההקפאה) או
+    // כשהאפליקציה הוקפאה באמצע כתיבה. עד v19.22.2 סווג כ-'other' והוצג כ"בדוק חיבור
+    // רשת" — אזעקת שווא, כי הכתיבה הושלמה לבד דקות אחר כך.
+    _isTimeout(e) {
+        return String((e && e.message) || e || '') === 'LIVE_TIMEOUT';
     },
+
+    // סיווג כשל כתיבה אחד לכל המסלולים — 'size' | 'data' | 'timeout' | 'other'
+    _syncErrType(e) {
+        return this._isDocTooLarge(e) ? 'size' : this._isInvalidData(e) ? 'data'
+             : this._isTimeout(e) ? 'timeout' : 'other';
+    },
+
+    // טקסט הסיבה לפי סוג הכשל — מקור אחד לטוסט ולהגדרות
+    _describeErr(err, msg) {
+        if (err === 'size') return 'המסמך חורג ממגבלת Firestore (1MB)';
+        if (err === 'data') return 'הענן דחה את מבנה הנתונים — עדכן את האפליקציה';
+        if (err === 'auth') return 'החיבור לענן לא נפתח — בדוק רשת';
+        if (err === 'timeout') return 'הענן לא אישר בזמן — הכתיבה ממתינה בתור ותושלם כשהחיבור לענן יתחדש' + (msg ? ' · ' + msg : '');
+        // כשל 'other' הוא הדלי שאין לו שם. ההודעה הגולמית היא כל מה שמפריד
+        // בין "בדוק רשת" גנרי לבין אבחון אמיתי, ולכן היא מוצגת כמות שהיא.
+        return msg ? ('בדוק חיבור רשת · ' + msg) : 'בדוק חיבור רשת';
+    },
+    // SYNCERR-END
 
     // ── כתיבת chunks מצטברת (v19.11.2) ───────────────────────────────────────
     // CHUNKSYNC-START — בלוק טהור, נבדק ב-test/chunk-plan.test.js (אל תסיר את הסמנים)
@@ -3036,13 +3059,22 @@ const FirebaseManager = {
 
     describeSyncFailure(store) {
         const st = this.getSyncStatus();
-        const err = st[store + 'Err'], msg = st[store + 'ErrMsg'];
-        if (err === 'size') return 'המסמך חורג ממגבלת Firestore (1MB)';
-        if (err === 'data') return 'הענן דחה את מבנה הנתונים — עדכן את האפליקציה';
-        if (err === 'auth') return 'החיבור לענן לא נפתח — בדוק רשת';
-        // כשל 'other' הוא הדלי שאין לו שם. ההודעה הגולמית היא כל מה שמפריד
-        // בין "בדוק רשת" גנרי לבין אבחון אמיתי, ולכן היא מוצגת כמות שהיא.
-        return msg ? ('בדוק חיבור רשת · ' + msg) : 'בדוק חיבור רשת';
+        return this._describeErr(st[store + 'Err'], st[store + 'ErrMsg']);
+    },
+
+    // refreshNetwork — חידוש יזום של החיבור ל-Firestore אחרי חזרה מהרקע.
+    // ‏SDK 9.23 מחזיק ערוץ WebChannel פתוח; iOS הורג אותו בזמן ההקפאה וה-SDK מגלה
+    // זאת רק אחרי timeout + backoff, כך שכתיבה ראשונה אחרי החזרה "נתקעת" 15ש'+.
+    // disable→enable פותח ערוץ חדש מיד. כתיבות ממתינות **אינן** נדחות — נשארות
+    // בתור ויוצאות עם ה-enable. אין _db (Firebase לא אותחל) = אין מה לחדש.
+    refreshNetwork() {
+        if (!this._initialized || !this._db) return Promise.resolve(false);
+        try {
+            return this._db.disableNetwork()
+                .then(() => this._db.enableNetwork())
+                .then(() => true)
+                .catch(e => { console.warn('GymPro: firestore network refresh failed', e); return this._db.enableNetwork().then(() => false, () => false); });
+        } catch (e) { return Promise.resolve(false); }
     },
 
     // ── Archive ──────────────────────────────────────────────────────────────

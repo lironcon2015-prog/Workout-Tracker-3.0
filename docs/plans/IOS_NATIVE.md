@@ -125,8 +125,9 @@ native/
 
 ## S5 — CI: GitHub Actions → TestFlight
 
-- `.github/workflows/ios-testflight.yml` על `macos-latest`, טריגר: push ל-`main` שמשנה קבצי אפליקציה/`native/`,
-  + ידני (`workflow_dispatch`), + **חודשי** (cron) — build ב-TestFlight פג אחרי 90 יום, והחודשי מונע אפליקציה שלא נפתחת.
+- `.github/workflows/ios-testflight.yml` על `macos-26`. push לענף `claude/**` = בדיקת קומפילציה בלבד.
+  העלאה ל-TestFlight: **לילית** (רק אם קבצי האפליקציה ב-`main` השתנו ב-25 השעות האחרונות), **ידנית** (Run workflow),
+  ו**חודשית** בכל מקרה — build פג אחרי 90 יום. כך הטלפון לא מקבל עדכון על כל מיזוג.
 - צעדים: `build-web.sh` → `npm ci` → `npx cap sync ios` → build number = `github.run_number`,
   marketing version = `version.json` → `xcodebuild archive` עם חתימה אוטומטית דרך API Key
   (`-allowProvisioningUpdates -authenticationKey*`) → `exportArchive` → העלאה (`xcrun altool --upload-app` / `notarytool`-style API key).

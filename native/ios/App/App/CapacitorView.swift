@@ -11,7 +11,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
 
 // פלאגין מקומי (לא חבילת npm) — נרשם ידנית ברגע שה-bridge עולה.
 final class GymProBridgeViewController: CAPBridgeViewController {
-    override open func capacitorDidLoad() {
+    override func capacitorDidLoad() {
         bridge?.registerPluginInstance(GymProNativePlugin())
         webView?.isOpaque = false
         webView?.backgroundColor = UIColor(red: 7/255, green: 7/255, blue: 8/255, alpha: 1)

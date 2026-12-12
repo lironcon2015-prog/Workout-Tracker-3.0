@@ -43,7 +43,10 @@ jobs:
           node-version: 24
 
       - name: Tests (Node)
-        run: for f in test/*.test.js; do node "$f" > /dev/null || { echo "::error::בדיקה נכשלה: $f"; node "$f"; exit 1; }; done
+        run: |
+          for f in test/*.test.js; do
+            node "$f" > /dev/null || { echo "::error::בדיקה נכשלה — $f"; node "$f"; exit 1; }
+          done
 
       - name: Web → native/www + cap sync
         working-directory: native

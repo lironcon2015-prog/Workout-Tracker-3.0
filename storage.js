@@ -2564,6 +2564,18 @@ const StorageManager = {
 // FirebaseManager — ניהול Firestore (סנכרון ענן)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// FBINIT-START — בלוק טהור, נבדק ב-test/native-shell.test.js (אל תסיר את הסמנים)
+// _fbInitConfig — הקונפיג שנמסר ל-initializeApp. בנייטיב (WKWebView, scheme מותאם) authDomain
+// מוסר: איתו Auth מאתחל בעלייה את מנגנון ה-redirect (iframe מ-authDomain + gapi), שלא נועד
+// ל-origin שאינו http(s), והכניסה האנונימית ממתינה לו עד 15ש' — מעבר לתקרת 12ש' של _ensureReady.
+// כניסה אנונימית ו-Firestore לא צריכים authDomain. הקונפיג השמור לא משתנה (העתק בלבד).
+function _fbInitConfig(cfg, isNative) {
+    const out = Object.assign({}, cfg || {});
+    if (isNative) delete out.authDomain;
+    return out;
+}
+// FBINIT-END
+
 const FirebaseManager = {
     KEY_FIREBASE_CONFIG: 'gympro_firebase_config',
     KEY_SYNC_STATUS: 'gympro_cloud_sync',  // מעקב הצלחת/כשל סנכרון פר-מסלול (archive/config/raw/ai)
@@ -2636,7 +2648,7 @@ const FirebaseManager = {
         if (!cfg || !cfg.apiKey || !cfg.projectId) return false;
         try {
             if (!firebase.apps.length) {
-                firebase.initializeApp(cfg);
+                firebase.initializeApp(_fbInitConfig(cfg, typeof GPNative !== 'undefined' && GPNative.isNative));
             }
             this._db = firebase.firestore();
             // persistence — מאפשר ל-onSnapshot/קריאות לעבוד גם offline ולסגור פערי-סנכרון (R12)
@@ -2654,17 +2666,20 @@ const FirebaseManager = {
     // _startAuth — כניסה אנונימית. כשל מאפס את _authReady ל-null כדי שהפעולה הבאה
     // תנסה שוב. עד v19.7.2 הכשל נבלע ב-catch שרק כתב ל-console, _ensureReady החזיר
     // true, וכל הכתיבות בסשן יצאו ללא אימות ונדחו — עד רענון הדף.
+    _authErr: '',      // סיבת כשל ההזדהות האחרון (קוד Firebase) — נכנס להודעת הכשל
     _startAuth() {
         try {
             this._authReady = firebase.auth().signInAnonymously()
-                .then(() => true)
+                .then(() => { this._authErr = ''; return true; })
                 .catch(e => {
                     console.error('GymPro: anonymous auth failed', e);
+                    this._authErr = (e && (e.code || e.message)) || 'auth';
                     this._authReady = null;
                     return false;
                 });
         } catch (e) {
             console.error('GymPro: auth start failed', e);
+            this._authErr = (e && (e.code || e.message)) || 'auth-start';
             this._authReady = null;
         }
         return this._authReady;
@@ -2672,6 +2687,13 @@ const FirebaseManager = {
 
     // ממתין לסיום האתחול ול-Auth לפני פעולות Firestore.
     // מחזיר false על כשל auth — הקורא רושם כשל אמיתי במקום לכתוב בלי הרשאה.
+    // _authFailText — הסיבה האמיתית במקום "הזדהות או רשת": בנייטיב, מפתח API מוגבל
+    // לדומיין (auth/requests-from-referer-...) נראה אחרת זהה לנפילת רשת.
+    _authFailText() {
+        if (typeof firebase === 'undefined') return 'ה-SDK של Firebase לא נטען';
+        return this._authErr ? ('הזדהות נכשלה: ' + this._authErr) : 'הזדהות או רשת';
+    },
+
     async _ensureReady() {
         // טעינת ה-SDK on-demand אם עוד לא נטען (lazy load מ-index.html)
         if (typeof firebase === 'undefined' && typeof window.loadFirebaseSDK === 'function') {
@@ -2682,7 +2704,7 @@ const FirebaseManager = {
         if (!this._authReady) return false;
         let ok;
         try { ok = await this._withTimeout(this._authReady, 12000); }
-        catch (e) { this._authReady = null; return false; }   // timeout — ניסיון נקי בפעם הבאה
+        catch (e) { this._authReady = null; this._authErr = 'ההזדהות לא הסתיימה תוך 12ש\''; return false; }   // timeout — ניסיון נקי בפעם הבאה
         return ok !== false;
     },
 
@@ -2899,7 +2921,7 @@ const FirebaseManager = {
     _describeErr(err, msg) {
         if (err === 'size') return 'המסמך חורג ממגבלת Firestore (1MB)';
         if (err === 'data') return 'הענן דחה את מבנה הנתונים — עדכן את האפליקציה';
-        if (err === 'auth') return 'החיבור לענן לא נפתח — בדוק רשת';
+        if (err === 'auth') return 'החיבור לענן לא נפתח' + (msg ? ' · ' + msg : ' — בדוק רשת');
         if (err === 'timeout') return 'הענן לא אישר בזמן — הכתיבה ממתינה בתור ותושלם כשהחיבור לענן יתחדש' + (msg ? ' · ' + msg : '');
         // כשל 'other' הוא הדלי שאין לו שם. ההודעה הגולמית היא כל מה שמפריד
         // בין "בדוק רשת" גנרי לבין אבחון אמיתי, ולכן היא מוצגת כמות שהיא.
@@ -3093,7 +3115,7 @@ const FirebaseManager = {
     async saveArchiveToCloud() {
         if (!this._isSyncArmed()) { console.warn('GymPro: sync not armed — דילוג על העלאת ארכיון (הגנת ענן)'); return false; }
         this._markSyncPending('archive');   // הדגל נסגר רק בהצלחה — ראה _recordSync
-        if (!await this._ensureReady()) { this._recordSync('archive', false, 'auth', 'החיבור לענן לא נפתח (הזדהות או רשת)'); return false; }
+        if (!await this._ensureReady()) { this._recordSync('archive', false, 'auth', this._authFailText()); return false; }
         const _t0 = Date.now(); let _bytes = 0;
         try {
             const archive = StorageManager.getArchive();
@@ -3224,7 +3246,7 @@ const FirebaseManager = {
     async saveNutritionRawToCloud() {
         if (!this._isSyncArmed()) { console.warn('GymPro: sync not armed — דילוג על העלאת raw (הגנת ענן)'); return false; }
         this._markSyncPending('raw');   // הדגל נסגר רק בהצלחה — ראה _recordSync
-        if (!await this._ensureReady()) { this._recordSync('raw', false, 'auth', 'החיבור לענן לא נפתח (הזדהות או רשת)'); return false; }
+        if (!await this._ensureReady()) { this._recordSync('raw', false, 'auth', this._authFailText()); return false; }
         const _t0 = Date.now(); let _bytes = 0;
         try {
             const raw = StorageManager.getNutritionRaw();           // { header, rows, dateIdx } | null
@@ -3320,7 +3342,7 @@ const FirebaseManager = {
         // בודקים את dbSuspectReason() מראש ומציגים את הסיבה האמיתית.
         if (StorageManager._dbSuspect) { console.warn('GymPro: config not loaded (' + StorageManager._dbSuspect.keys.join(',') + ') — דילוג על העלאת קונפיג (הגנת ענן)'); return 'skipped'; }
         this._markSyncPending('config');   // הדגל נסגר רק בהצלחה — ראה _recordSync
-        if (!await this._ensureReady()) { this._recordSync('config', false, 'auth', 'החיבור לענן לא נפתח (הזדהות או רשת)'); return false; }
+        if (!await this._ensureReady()) { this._recordSync('config', false, 'auth', this._authFailText()); return false; }
         const _t0 = Date.now(); let _bytes = 0;
         try {
             const configData = {
@@ -3529,7 +3551,7 @@ const FirebaseManager = {
     async saveAIHistoryToCloud() {
         if (!this._isSyncArmed()) { console.warn('GymPro: sync not armed — דילוג על העלאת AI (הגנת ענן)'); return false; }
         this._markSyncPending('ai');   // הדגל נסגר רק בהצלחה — ראה _recordSync
-        if (!await this._ensureReady()) { this._recordSync('ai', false, 'auth', 'החיבור לענן לא נפתח (הזדהות או רשת)'); return false; }
+        if (!await this._ensureReady()) { this._recordSync('ai', false, 'auth', this._authFailText()); return false; }
         const _t0 = Date.now(); let _bytes = 0;
         try {
             const payload = {

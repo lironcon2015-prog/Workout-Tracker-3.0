@@ -79,5 +79,16 @@ eq(sp, { secrets: { gympro_gemini_key: 'K' }, rest: { gympro_a: '1' } }, 'split:
 eq(gpMirrorRestorePlan(['gympro_a'], { gympro_a: 'OLD', gympro_b: '2' }, { gympro_gemini_key: 'K', evil: 'x' }),
    { gympro_b: '2', gympro_gemini_key: 'K' }, 'restore: לא דורס ערך קיים, רק gympro_*');
 
+// ── Firebase: authDomain מוסר רק בנייטיב, והקונפיג השמור לא משתנה ──
+const stSrc = fs.readFileSync(path.join(__dirname, '..', 'storage.js'), 'utf8');
+const fbBlk = stSrc.split('FBINIT-START')[1]?.split('FBINIT-END')[0]?.replace(/^[^\n]*\n/, '').replace(/\/\/ *$/, '');
+if (!fbBlk) { console.error('✗ בלוק FBINIT לא נמצא ב-storage.js'); process.exit(1); }
+const { _fbInitConfig } = new Function(fbBlk + '\nreturn { _fbInitConfig };')();
+const stored = { apiKey: 'k', projectId: 'p', authDomain: 'p.firebaseapp.com', appId: 'a' };
+eq(_fbInitConfig(stored, true), { apiKey: 'k', projectId: 'p', appId: 'a' },
+   'נייטיב: בלי authDomain — Auth לא מאתחל redirect/iframe שתוקע את הכניסה האנונימית');
+eq(_fbInitConfig(stored, false), stored, 'PWA: הקונפיג עובר כמו שהוא');
+eq(stored.authDomain, 'p.firebaseapp.com', 'הקונפיג השמור לא שונה (העתק בלבד)');
+
 console.log(failed ? `\n${failed} נכשלו` : '\nהכול עבר');
 process.exit(failed ? 1 : 0);

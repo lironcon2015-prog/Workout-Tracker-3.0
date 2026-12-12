@@ -1,14 +1,16 @@
 # בנייה של אפליקציית iOS (Capacitor) על Apple Silicon של GitHub — אין צורך במק פרטי.
-#   ענף claude/**  → בדיקת קומפילציה לסימולטור (בלי חתימה, בלי סודות)
-#   main           → archive + חתימה אוטומטית + העלאה ל-TestFlight (בודקים פנימיים)
-#   חודשי (cron)   → build טרי, כי build ב-TestFlight פג אחרי 90 יום
+#   push לענף claude/**  → בדיקת קומפילציה לסימולטור (בלי חתימה, בלי סודות)
+#   לילי (cron)          → העלאה ל-TestFlight מ-main, רק אם קבצי האפליקציה השתנו ב-25 השעות האחרונות
+#   חודשי (cron)         → העלאה בכל מקרה, כי build ב-TestFlight פג אחרי 90 יום
+#   ידני (Run workflow)  → העלאה מיידית מ-main
+# מיזוג ל-main לא מעלה build — כדי שלא יגיע עדכון לטלפון על כל שינוי.
 # סודות (Settings → Secrets → Actions): APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64.
 # בלי סודות — ההעלאה מדולגת במכוון (notice), לא נכשלת.
 name: iOS TestFlight
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: ['claude/**']
     paths:
       - '*.js'
       - '*.html'
@@ -20,7 +22,8 @@ on:
       - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
   schedule:
-    - cron: '17 2 1 * *'
+    - cron: '23 0 * * *'    # לילי — 02:23/03:23 שעון ישראל
+    - cron: '17 2 1 * *'    # חודשי — רענון לפני תפוגת 90 יום
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -34,21 +37,40 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     env:
-      UPLOAD: ${{ github.ref == 'refs/heads/main' }}
+      UPLOAD: ${{ github.event_name != 'push' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.ref || 'main' }}
+          fetch-depth: 50
+
+      # לילי: אין שינוי באפליקציה → עוצרים כאן (דילוג מכוון, לא כשל)
+      - name: Changed since last night?
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" = "23 0 * * *" ]; then
+            n=$(git log --since="25 hours ago" --oneline -- '*.js' '*.html' '*.css' version.json vendor img native | wc -l | tr -d ' ')
+            if [ "$n" = "0" ]; then
+              echo "::notice::אין שינוי באפליקציה ב-25 השעות האחרונות — אין build הלילה"
+              echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
+        if: steps.changed.outputs.skip != 'true'
         with:
           node-version: 24
 
       - name: Tests (Node)
+        if: steps.changed.outputs.skip != 'true'
         run: |
           for f in test/*.test.js; do
             node "$f" > /dev/null || { echo "::error::בדיקה נכשלה — $f"; node "$f"; exit 1; }
           done
 
       - name: Web → native/www + cap sync
+        if: steps.changed.outputs.skip != 'true'
         working-directory: native
         run: |
           npm ci
@@ -56,12 +78,14 @@ jobs:
           npx cap sync ios
 
       - name: Generate Xcode project (XcodeGen)
+        if: steps.changed.outputs.skip != 'true'
         working-directory: native/ios/App
         run: |
           brew install xcodegen
           xcodegen generate
 
       - name: Versions
+        if: steps.changed.outputs.skip != 'true'
         id: ver
         run: |
           echo "marketing=$(node -p "require('./version.json').version")" >> "$GITHUB_OUTPUT"
@@ -77,7 +101,7 @@ jobs:
           exit ${PIPESTATUS[0]}
 
       - name: Check signing secrets
-        if: env.UPLOAD == 'true'
+        if: env.UPLOAD == 'true' && steps.changed.outputs.skip != 'true'
         id: secrets
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}

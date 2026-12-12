@@ -1540,7 +1540,7 @@ function _ensureSheetJS() {
     if (_sheetJsPromise) return _sheetJsPromise;
     _sheetJsPromise = new Promise((resolve, reject) => {
         const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+        s.src = 'vendor/xlsx.full.min.js';   // מקומי — iOS אוסר קוד מרוחק, וגם offline ב-PWA
         s.onload = () => resolve();
         s.onerror = () => { _sheetJsPromise = null; reject(new Error('SHEETJS_LOAD_FAILED')); };
         document.head.appendChild(s);

@@ -1,0 +1,122 @@
+# בנייה של אפליקציית iOS (Capacitor) על Apple Silicon של GitHub — אין צורך במק פרטי.
+#   ענף claude/**  → בדיקת קומפילציה לסימולטור (בלי חתימה, בלי סודות)
+#   main           → archive + חתימה אוטומטית + העלאה ל-TestFlight (בודקים פנימיים)
+#   חודשי (cron)   → build טרי, כי build ב-TestFlight פג אחרי 90 יום
+# סודות (Settings → Secrets → Actions): APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64.
+# בלי סודות — ההעלאה מדולגת במכוון (notice), לא נכשלת.
+name: iOS TestFlight
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - '*.js'
+      - '*.html'
+      - '*.css'
+      - 'version.json'
+      - 'vendor/**'
+      - 'img/**'
+      - 'native/**'
+      - '.github/workflows/ios-testflight.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 1 * *'
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      UPLOAD: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Tests (Node)
+        run: for f in test/*.test.js; do node "$f" > /dev/null || { echo "::error::בדיקה נכשלה: $f"; node "$f"; exit 1; }; done
+
+      - name: Web → native/www + cap sync
+        working-directory: native
+        run: |
+          npm ci
+          bash scripts/build-web.sh
+          npx cap sync ios
+
+      - name: Generate Xcode project (XcodeGen)
+        working-directory: native/ios/App
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Versions
+        id: ver
+        run: |
+          echo "marketing=$(node -p "require('./version.json').version")" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Compile check (simulator, unsigned)
+        if: env.UPLOAD != 'true'
+        working-directory: native/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
+          exit ${PIPESTATUS[0]}
+
+      - name: Check signing secrets
+        if: env.UPLOAD == 'true'
+        id: secrets
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          missing=""
+          [ -z "$TEAM" ] && missing="$missing APPLE_TEAM_ID"
+          [ -z "$KEY" ]  && missing="$missing ASC_KEY_P8_BASE64"
+          [ -z "$KID" ]  && missing="$missing ASC_KEY_ID"
+          [ -z "$ISS" ]  && missing="$missing ASC_ISSUER_ID"
+          if [ -n "$missing" ]; then
+            echo "::notice::העלאה ל-TestFlight דולגה — חסרים סודות:$missing (שלב S0 ב-docs/plans/IOS_NATIVE.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Archive + upload to TestFlight
+        if: env.UPLOAD == 'true' && steps.secrets.outputs.ready == 'true'
+        working-directory: native/ios/App
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_B64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_$KID.p8"
+          echo "$KEY_B64" | base64 --decode > "$KEY_PATH"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS")
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" MARKETING_VERSION="${{ steps.ver.outputs.marketing }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build }}" \
+            "${AUTH[@]}" archive | tail -60 \
+            || { echo "::error::archive נכשל — ראה את הפלט למעלה (חתימה/קומפילציה)"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM" ExportOptions.plist
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
+            "${AUTH[@]}" | tail -60 \
+            || { echo "::error::העלאה ל-App Store Connect נכשלה — ראה את הפלט למעלה"; exit 1; }
+          rm -f "$KEY_PATH"
+          echo "::notice::build ${{ steps.ver.outputs.marketing }} (${{ steps.ver.outputs.build }}) הועלה ל-TestFlight. עיבוד אצל אפל: ~10–30 דק׳."

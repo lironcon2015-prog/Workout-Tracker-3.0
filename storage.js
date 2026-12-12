@@ -1210,6 +1210,13 @@ const StorageManager = {
     // maybePushWidgetSnapshot — נקרא בפתיחה/חזרה-לפוקוס. throttle 10 דק'; כשל שקט.
     maybePushWidgetSnapshot(force) {
         const THROTTLE_MS = 10 * 60000;
+        // iOS: ווידג'ט WidgetKit נייטיב — snapshot ל-App Group, בלי גשר ובלי throttle
+        if (typeof GPNative !== 'undefined' && GPNative.isNative) {
+            return GPNative.widgetWrite(this.buildWidgetSnapshot()).then(ok => {
+                if (force) showAlert(ok ? 'הווידג\'ט עודכן.' : 'עדכון הווידג\'ט נכשל — ראה את יומן המכשיר (GPNative widget).');
+                return ok;
+            });
+        }
         const { on, url, token } = this.getWidgetBridge();
         if (!on || !url) {
             if (force) showAlert('גשר הווידג\'ט אינו מוגדר או כבוי. הגדר URL והפעל את המתג.');
@@ -1235,6 +1242,7 @@ const StorageManager = {
     // pushWidgetSnapshotBeacon — ביציאה מהאפליקציה (visibilitychange→hidden):
     // sendBeacon שורד את סגירת הדף, בלי throttle — הווידג'ט מקבל את המצב הכי טרי.
     pushWidgetSnapshotBeacon() {
+        if (typeof GPNative !== 'undefined' && GPNative.isNative) { GPNative.widgetWrite(this.buildWidgetSnapshot()); return; }
         const { on, url, token } = this.getWidgetBridge();
         if (!on || !url || typeof navigator === 'undefined' || !navigator.sendBeacon) return;
         try {

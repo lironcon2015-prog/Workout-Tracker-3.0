@@ -4,7 +4,13 @@
 
 ---
 
-## גרסה נוכחית: 19.23.0
+## גרסה נוכחית: 19.23.1
+
+### v19.23.1 — Firebase בנייטיב
+עם `authDomain` בקונפיג, Auth (compat) מאתחל בעלייה את מנגנון ה-redirect: iframe מ-authDomain + gapi. ב-WKWebView
+עם scheme מותאם (`gympro://`) זה לא נועד לעבוד, והכניסה האנונימית ממתינה לו עד 15ש' — מעבר לתקרת 12ש'.
+בנייטיב `_fbInitConfig` מוסר את authDomain (רק בהעתק). כשל הזדהות נושא עכשיו את קוד Firebase (`_authFailText`)
+במקום "הזדהות או רשת" — כדי שמפתח API מוגבל לדומיין יזוהה ולא ייראה כנפילת רשת.
 
 ### v19.23.0 — מעטפת iOS נייטיב (Capacitor, TestFlight אישי)
 אותו קוד, ערוץ שני. `native-shell.js` (no-op ב-PWA) מחליף ב-iOS: JSONP → HTTP נייטיב, vibrate → Taptic,

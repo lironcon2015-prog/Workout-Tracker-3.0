@@ -4,7 +4,14 @@
 
 ---
 
-## גרסה נוכחית: 19.22.1
+## גרסה נוכחית: 19.23.0
+
+### v19.23.0 — מעטפת iOS נייטיב (Capacitor, TestFlight אישי)
+אותו קוד, ערוץ שני. `native-shell.js` (no-op ב-PWA) מחליף ב-iOS: JSONP → HTTP נייטיב, vibrate → Taptic,
+wakeLock → KeepAwake, גשר Health → HealthKit ישיר (אותו מבנה נתונים, `gpHkToBridge`), גשר ווידג'ט → WidgetKit
+דרך App Group. Firebase ו-SheetJS עברו ל-`vendor/` (גם ה-PWA נטענת עכשיו בלי gstatic/jsdelivr). ב-iOS אין SW
+ו-`checkForUpdate` מפנה ל-TestFlight. בנייה רק ב-GitHub Actions (`macos-26`), כי המק הזמין הוא Intel.
+חוב: watchTypes של תוכניות קרדיו מבוססים על שמות HAE — HealthKit ממופה לאותם שמות (`GPHK_TYPES`), ייתכן פער.
 
 ### v19.22.1 — נגזר בקובץ המאוחד
 הנגזר כבר נכנס לייצוא דרך `exTags` של כל אימון (אחוז, מקור, TM ביום האימון) — אין בקובץ מקטע תוכניות.

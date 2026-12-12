@@ -386,6 +386,7 @@ let soundEnabled = false;
 // המערכת משחררת את ה-lock אוטומטית במעבר לרקע; בלי מאזין release המשתנה נשאר
 // מצביע לאובייקט משוחרר וה-guard חוסם רכישה חוזרת. שחרור ביציאה חוסך סוללה.
 async function _acquireWakeLock() {
+    if (window.GPNative && GPNative.isNative) { GPNative.keepAwake(true); return; }
     try {
         if (!('wakeLock' in navigator) || wakeLock) return;
         wakeLock = await navigator.wakeLock.request('screen');
@@ -393,6 +394,7 @@ async function _acquireWakeLock() {
     } catch (e) {}
 }
 function _releaseWakeLock() {
+    if (window.GPNative && GPNative.isNative) { GPNative.keepAwake(false); return; }
     try { if (wakeLock) { wakeLock.release(); } } catch (e) {}
     wakeLock = null;
 }
@@ -995,6 +997,7 @@ function discardSession() {
 
 function haptic(type = 'light') {
     if (_silentBoot) return;   // שחזור אוטומטי אחרי רענון — בלי רטט שמבלבל
+    if (window.GPNative && GPNative.isNative) { GPNative.haptic(type); return; }   // iOS: Taptic נייטיב
     if (!("vibrate" in navigator)) return;
     try {
         if (type === 'light') navigator.vibrate(20);
@@ -8986,12 +8989,14 @@ const HEALTH_SYNC_THROTTLE_MS = 15 * 60 * 1000;
 let _healthSyncErr = '';
 
 async function syncHealthNutrition(manual = false, force = false) {
-    if (!StorageManager.isHealthBridgeOn()) {
+    // iOS: HealthKit ישיר מחליף את הגשר — אותו מבנה נתונים (gpHkToBridge ב-native-shell.js)
+    const _hk = !!(window.GPNative && GPNative.isNative);
+    if (!_hk && !StorageManager.isHealthBridgeOn()) {
         if (manual) showAlert('גשר ה-Health כבוי — הפעל אותו בהגדרות → "גשר תזונה Apple Health".');
         return true;   // לא כשל — אין מה לנסות שוב
     }
     const { url, token } = StorageManager.getHealthBridge();
-    if (!url) {
+    if (!_hk && !url) {
         if (manual) showAlert('יש להגדיר קודם את גשר ה-Health בהגדרות → "גשר תזונה Apple Health".');
         return true;   // לא כשל — אין מה לנסות שוב
     }
@@ -9007,7 +9012,9 @@ async function syncHealthNutrition(manual = false, force = false) {
 
     if (manual) showCloudToast('מושך מ-Health…', true, 'pending');
     try {
-        const data = await _jsonpRequest(url, token, 30000);
+        const data = _hk
+            ? await GPNative.healthPull(StorageManager.getHealthLastSync() ? 30 : 120)   // משיכה ראשונה: 120 יום
+            : await _jsonpRequest(url, token, 30000);
         if (!data || data.ok !== true) {
             throw new Error(data && data.error === 'BAD_TOKEN' ? 'token שגוי — בדוק את ההגדרות.' : ((data && data.error) || 'שגיאה לא ידועה מהגשר.'));
         }
@@ -10372,6 +10379,12 @@ function confirmMfpOverwrite() {
  * הגשר מחזיר callback(<json>) כשמועבר פרמטר callback. כולל timeout וניקוי.
  */
 function _jsonpRequest(url, token, timeoutMs = 90000) {
+    // iOS: אסור להריץ קוד מרוחק — בקשת HTTP נייטיב (בלי CORS) ו-JSON.parse במקום הזרקת <script>
+    if (window.GPNative && GPNative.isNative) {
+        return GPNative.httpGetJson(url, { token }, timeoutMs).catch(e => {
+            throw new Error('נכשלה הפנייה לגשר — ' + ((e && e.message) || 'שגיאת רשת'));
+        });
+    }
     return new Promise((resolve, reject) => {
         const cb = '_mfpCb' + Date.now() + Math.floor(Math.random() * 1e4);
         const script = document.createElement('script');

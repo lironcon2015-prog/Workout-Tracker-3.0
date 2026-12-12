@@ -244,7 +244,8 @@
 > push לבדו **אינו** מספיק. המשתמש רואה את האפליקציה מ-`main` בלבד — אם לא מיזגת, השינוי לא הגיע אליו.
 > אל תחכה לבקשה "מזג". בכל פעם שאתה דוחף קוד — מזג מיד אחריו, אלא אם המשתמש ביקש מפורשות לא למזג.
 
-**אין workflow אוטומטי** — תיקיית `.github` אינה קיימת בריפו (ה-workflow הישן הוסר).
+**אין workflow אוטומטי למיזוג** — המיזוג ל-`main` ידני בלבד. הקובץ היחיד ב-`.github/workflows/` הוא
+`ios-testflight.yml`: בונה את אפליקציית iOS (בדיקת קומפילציה בענף `claude/**`, העלאה ל-TestFlight ב-`main`). הוא לא ממזג דבר.
 **המיזוג הידני הוא הדרך היחידה.**
 
 **הרצף המלא בסיום כל שינוי קוד (חובה לבצע את כל הצעדים):**
@@ -296,6 +297,9 @@ version.json: { "version": "19.MINOR.PATCH" }
 | `coach-drive-logic.js` | סנכרון נתוני מאמן לדרייב (`GymPro Coach Data`): 8 קבצי JSON מ-`_buildUnifiedSections` + `workouts_log` (Google Doc: טקסט `_archiveCopyText` בלי סיכום מאמן), חלונות ב-`COACH_DRIVE_WINDOWS`, hash לכל קובץ, readme אחרון. דרך גשר התמונות |
 | `bridges/watch-bridge.gs` | Google Apps Script — גשר אפל-ווטש: אימון חי מהשעון (Shortcuts) ל-Firestore `live_session` |
 | `vendor/zbar.js` | ספריית ZBar (WASM) — פענוח ברקוד fallback ל-iOS, טעינה עצלה + runtime-cache ב-SW |
+| `native-shell.js` | שכבת iOS (Capacitor) — no-op ב-PWA. `GPNative`: HTTP נייטיב במקום JSONP, Haptics, KeepAwake, התראת מנוחה, מראת localStorage (Keychain לסודות), HealthKit→מבנה הגשר (`gpHkToBridge`), snapshot לווידג'ט. בלוקים GPHK/GPMIRROR נבדקים ב-`test/native-shell.test.js` |
+| `native/` | פרויקט Capacitor: `scripts/build-web.sh` מעתיק את האפליקציה ל-`www/` (ונכשל על JS מרוחק), `ios/App/project.yml` (XcodeGen — ה-xcodeproj לא בריפו), פלאגין Swift `GymProNativePlugin`, ווידג'ט `GymProWidget`, Info.plist + PrivacyInfo. תוכנית: `docs/plans/IOS_NATIVE.md` |
+| `vendor/firebase/`, `vendor/xlsx.full.min.js` | Firebase 9.23.0 compat ו-SheetJS מקומיים — iOS אוסר JS מרוחק (2.5.2). אסור להחזיר `src` חיצוני: `build-web.sh` נכשל עליו |
 | `perf-diag.js` | אבחון ביצועי עלייה (הגדרות ← אבחון ביצועים): עוטף שלבי עלייה במדידה ומשחזר את המקור אחרי 12ש'. קריאה בלבד — זיכרון בלבד, בלי כתיבה לאחסון/ענן |
 | `sw.js` | Service Worker |
 | `version.json` | גרסה נוכחית |
@@ -329,7 +333,7 @@ version.json: { "version": "19.MINOR.PATCH" }
 ---
 
 ## גרסה נוכחית
-19.22.2
+19.23.0
 
 ---
 

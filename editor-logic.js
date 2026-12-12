@@ -1839,6 +1839,11 @@ function saveWorkoutManagerToCloud() {
 // ─── בדיקת עדכון גרסה ──────────────────────────────────────────────────────
 
 async function checkForUpdate() {
+    // iOS: הקוד ארוז באפליקציה — עדכון מגיע רק כ-build חדש ב-TestFlight (Guideline 2.5.2)
+    if (window.GPNative && GPNative.isNative) {
+        showAlert(`גרסה ${window._gymproVersion || ''} · באפליקציית iOS עדכונים מגיעים דרך TestFlight.`);
+        return;
+    }
     try {
         // cache: 'no-store' → עוקף גם SW cache וגם HTTP cache לחלוטין
         // כל שלב זורק סיבה משלו — "אין אינטרנט" גנרי הסתיר ב-v19.17.30 קובץ גרסה ריק

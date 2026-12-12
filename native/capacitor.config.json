@@ -1,0 +1,14 @@
+{
+  "appId": "com.gymproelite.personal",
+  "appName": "GymPro",
+  "webDir": "www",
+  "backgroundColor": "#070708",
+  "ios": {
+    "contentInset": "never",
+    "scheme": "GymPro",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}

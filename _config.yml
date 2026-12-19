@@ -1,0 +1,12 @@
+# GitHub Pages (Jekyll): native/ הוא פרויקט ה-iOS (Capacitor), לא חלק מהאתר.
+# יש בו symlink ל-node_modules שאינו בריפו, ו-Jekyll נופל עליו (מ-12/12/2026).
+# שאר הרשימה — ברירות המחדל של Jekyll, כי exclude מחליף אותן.
+exclude:
+  - native
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor/bundle/
+  - vendor/cache/
+  - vendor/gems/
+  - vendor/ruby/

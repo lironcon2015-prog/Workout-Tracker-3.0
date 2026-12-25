@@ -1849,7 +1849,7 @@ async function checkForUpdate() {
 }
 
 // קריאה ראשונית לסטטוס Firebase כשה-DOM מוכן
-document.addEventListener('DOMContentLoaded', () => {
+onAppReady(() => {
     updateFirebaseStatus();
 });
 

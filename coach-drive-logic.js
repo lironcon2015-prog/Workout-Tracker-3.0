@@ -502,7 +502,7 @@ async function syncCoachDriveNow() {
 }
 
 // ─── טריגרים: פתיחה + חזרה לפרונט ───────────────────────────────────────────
-window.addEventListener('load', () => setTimeout(() => { try { CoachDrive.maybeSync(); } catch (e) {} }, 7000));
+window.addEventListener('load', () => BigStore.whenReady(() => setTimeout(() => { try { CoachDrive.maybeSync(); } catch (e) {} }, 7000)));
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { try { CoachDrive.maybeSync(); } catch (e) {} }
     if (document.visibilityState === 'hidden') { try { CoachDrive.flushPending(); } catch (e) {} }

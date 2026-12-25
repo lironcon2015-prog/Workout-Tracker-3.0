@@ -13,7 +13,7 @@ function ok(cond, name, info) { if (!cond) failed++; console.log(`${cond ? '✓'
 
 (async () => {
     // ── 1. "שמור וסגור" (copyResult האמיתית) ─────────────────────────────────
-    async function saveAndClose({ archiveOk, chatPct = 0, confirm = false, freesSpace = false }) {
+    async function saveAndClose({ archiveOk, safe = true, chatPct = 0, confirm = false, freesSpace = false }) {
         const G = { alerts: [], confirms: [], cleared: 0, bridgeClosed: 0, cloud: 0, chatDeleted: 0, ok: archiveOk };
         const state = { type: 'A', week: 1, archivedTimestamp: 5, log: [], workoutStartTime: 1 };
         const SM = {
@@ -25,6 +25,7 @@ function ok(cond, name, info) { if (!cond) failed++; console.log(`${cond ? '✓'
             const document = { getElementById: () => null }, navigator = { clipboard: { writeText: async () => {} } }, window = { location: { reload() {} } };
             let _coachSummaryPromise = null, _coachSummaryText = null;
             const showAlert = m => G.alerts.push(m), showConfirm = (m, yes) => { G.confirms.push(m); if (${confirm}) yes(); };
+            const BigStore = { safe: async () => ${safe} };
             const isCardioSession = () => false, haptic = () => {}, stopSessionTimer = () => {}, _minEndWorkout = () => {}, buildMetricsSummaryText = () => '';
             const _saveToArchive = () => G.ok, _saveCardioToArchive = () => G.ok, notifyCloudSaveFailure = () => {}, showCloudToast = () => {};
             const FirebaseManager = { isConfigured: () => true, saveArchiveToCloud: async () => { G.cloud++; return true; } };
@@ -40,6 +41,8 @@ function ok(cond, name, info) { if (!cond) failed++; console.log(`${cond ? '✓'
     g = await saveAndClose({ archiveOk: false });
     ok(g.cleared === 0, 'שמירה שנכשלה: הסשן לא נמחק');
     ok(!g.alerts.some(m => m.includes('נשמר!')) && g.alerts.some(m => /לא נשמר.*האחסון במכשיר מלא/.test(m)), 'ולא מודיע שנשמר — ההודעה נושאת את הסיבה', g.alerts.join(' | '));
+    const inMem = await saveAndClose({ archiveOk: true, safe: false });
+    ok(inMem.cleared === 0 && inMem.cloud === 0 && !inMem.alerts.some(m => m.includes('נשמר!')), 'נשמר בזיכרון בלבד וההעברה נכשלה: הסשן לא נמחק');
     ok(g.cloud === 0 && g.bridgeClosed === 0, 'בלי גיבוי לענן ובלי סגירת גשר השעון');
     g = await saveAndClose({ archiveOk: false, chatPct: 20, confirm: true, freesSpace: true });
     ok(g.confirms.length === 1 && g.confirms[0].includes('20%') && g.chatDeleted === 1 && g.cleared === 1, 'פינוי באישור: מוחק שיחות, שומר שוב, ואז סוגר');
@@ -68,7 +71,7 @@ function ok(cond, name, info) { if (!cond) failed++; console.log(`${cond ? '✓'
         const shares = mk(makeStore(1e9, { a: big(99), gympro_archive: big(286) })).storageShares();
         ok(shares[0].label === 'ארכיון אימונים' && shares[0].pct === 75 && shares[1].pct === 25, 'פירוט: מהגדול לקטן, באחוזים', JSON.stringify(shares));
         sm._lastWriteErr = 'QuotaExceededError';
-        ok(sm.isQuotaFail() && sm.writeFailReason() === 'האחסון במכשיר מלא', 'סיבת הכשל: מלא');
+        ok(sm.isQuotaFail() && sm.writeFailReason() === 'האחסון של האפליקציה מלא', 'סיבת הכשל: מלא');
         sm._lastWriteErr = 'SecurityError';
         ok(!sm.isQuotaFail() && sm.writeFailReason().includes('SecurityError'), 'סיבה אחרת לא מדווחת כ"מלא"');
     }

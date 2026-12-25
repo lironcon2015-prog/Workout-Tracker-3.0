@@ -163,6 +163,7 @@ async function part3(legacy) {
         window: { addEventListener: noop },
         document: { addEventListener: noop, getElementById: () => null, querySelector: () => null, visibilityState: 'visible' },
         navigator: { onLine: true },
+        onAppReady() {},
         localStorage: { getItem: k => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); }, removeItem: k => { delete ls[k]; } },
         fetch: fakeFetch, AbortController, Buffer, atob, Blob, __idb: idb,
         // המתנות קצרות (עד 2ש') רצות מיד; טיימרים ארוכים (ניסיון חוזר, סנכרון config) נרשמים בלבד

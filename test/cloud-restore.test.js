@@ -95,7 +95,7 @@ const restoreResult = dev => dev.FM.restoreAllFromCloud().then(res => ({ res }),
     await dev.boot(); await dev.train(9000);
     ok(cloudTotal(cloud) === 45, 'וגם אחרי פתיחה מחדש ואימון חדש — הגיבוי שלם', cloudTotal(cloud));
     let text = dev.FM.describeRestore ? dev.FM.describeRestore(r.res) : '';
-    ok(/לא הושלם/.test(text) && /ארכיון אימונים/.test(text) && /האחסון במכשיר מלא/.test(text), 'ההודעה אומרת מה לא נשמר ולמה', text);
+    ok(/לא הושלם/.test(text) && /ארכיון אימונים/.test(text) && /האחסון של האפליקציה מלא/.test(text), 'ההודעה אומרת מה לא נשמר ולמה', text);
 
     // ── חסר מסמך בענן ────────────────────────────────────────────────────────
     ({ cloud } = await backedUp());

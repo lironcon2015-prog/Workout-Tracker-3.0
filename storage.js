@@ -71,6 +71,203 @@ function _sessionIsWorkout(saved) {
 }
 // SESSIONWORKOUT-END
 
+// BIGSTORE-START — נבדק ב-test/big-store.test.js (אל תסיר את הסמנים)
+// הנתונים הגדולים יושבים ב-IndexedDB: ל-localStorage יש ב-Safari תקרה קבועה של כ-5MB, בלי קשר למקום בטלפון.
+// הקריאה נשארת סינכרונית, מעותק בזיכרון שנטען פעם אחת בעלייה (onAppReady ממתין לו).
+// כתיבה: קודם localStorage — כדי שאימון שנשמר ישרוד סגירה מיידית — ואז העברה ל-IndexedDB, ורק אחרי
+// שההעברה אושרה המפתח נמחק מ-localStorage. לכן ערך שנמצא שם בעלייה הוא תמיד החדש יותר, והוא הקובע.
+const BigStore = {
+    KEYS: ['gympro_archive', 'gympro_food_log', 'gympro_food_db', 'gympro_nutrition_raw', 'gympro_ai_history', 'gympro_watch_workouts'],
+    DB: 'gympro-data', STORE: 'kv',
+    MARK: '__gp_big',      // המפתחות שעברו. בלי קידומת gympro — שייך למכשיר, לא לגיבוי
+    state: 'loading',      // loading · on · off (אין IndexedDB: הכל ב-localStorage כמו קודם) · blocked (הנתונים קיימים אבל לא נקראו)
+    lost: [],              // מפתחות שסומנו כמועברים ולא נמצאו בשום מקום
+    lastErr: '',
+    _mem: {}, _dirty: new Set(), _direct: {}, _waiting: [], _db: null, _job: null, _timer: null,
+
+    has(key) { return this.KEYS.includes(key); },
+
+    // לפני שהנתונים נטענו — זורק. ערך ריק כאן היה נראה כמו "אין אימונים", נשמר מעל האמיתי ונדחף לענן.
+    _check() { if (this.state === 'loading' || this.state === 'blocked') throw new Error('STORAGE_NOT_READY'); },
+
+    get(key) {
+        this._check();
+        const v = this.state === 'off' ? localStorage.getItem(key) : this._mem[key];
+        return v === undefined || v === 'null' ? null : v;
+    },
+
+    set(key, str) {
+        this._check();
+        if (this.state === 'off') { localStorage.setItem(key, str); return; }
+        try {
+            localStorage.setItem(key, str);
+            delete this._direct[key];
+        } catch (e) {
+            // גדול מכל localStorage — ישר ל-IndexedDB. הערך הקודם נשמר בצד למקרה שגם הוא ידחה.
+            if (this.lastErr || !/quota/i.test((e && e.name) || '')) throw e;
+            if (!(key in this._direct)) this._direct[key] = this._mem[key];
+        }
+        this._mem[key] = str;
+        this._dirty.add(key);
+        this._schedule(300);
+    },
+
+    // 'null' ב-localStorage הוא סימן מחיקה: בלעדיו מחיקה שנקטעה הייתה מחזירה את הערך מ-IndexedDB
+    remove(key) {
+        this._check();
+        if (typeof indexedDB === 'undefined') localStorage.removeItem(key); else this.set(key, 'null');
+    },
+
+    // ── טעינה ──
+    async load() {
+        let marks = [];
+        try { marks = JSON.parse(localStorage.getItem(this.MARK)) || []; } catch (e) {}
+        const here = {};
+        this.KEYS.forEach(k => { const v = localStorage.getItem(k); if (v !== null) here[k] = v; });
+        const needed = marks.filter(k => !(k in here));
+        let saved = null;
+        for (let i = 0; i < (needed.length ? 3 : 1) && !saved; i++) {
+            try { saved = await this._readAll(); } catch (e) { this._fail(e); }
+        }
+        if (!saved && needed.length) { this.state = 'blocked'; this._showBlocked(); return; }
+        if (saved) {
+            this.lastErr = '';
+            this.KEYS.forEach(k => { const v = k in here ? here[k] : saved[k]; if (v !== undefined) this._mem[k] = v; });
+            this.lost = needed.filter(k => saved[k] === undefined);
+            Object.keys(here).forEach(k => this._dirty.add(k));
+        }
+        this.state = saved ? 'on' : 'off';
+        this._waiting.splice(0).forEach(fn => { try { fn(); } catch (e) { setTimeout(() => { throw e; }); } });
+        if (this._dirty.size) this._schedule(1000);
+    },
+    whenReady(fn) { if (this.state === 'on' || this.state === 'off') fn(); else this._waiting.push(fn); },
+
+    // ── העברה ל-IndexedDB ──
+    _schedule(ms) {
+        clearTimeout(this._timer);
+        this._timer = setTimeout(() => this.flush(), ms);
+    },
+    // flush — true כשהכל עבר ל-IndexedDB
+    flush() {
+        if (this.state !== 'on') return Promise.resolve(false);
+        if (!this._job) this._job = this._drain().finally(() => { this._job = null; });
+        return this._job;
+    },
+    async _drain() {
+        while (this._dirty.size) {
+            const keys = [...this._dirty];
+            this._dirty.clear();
+            try {
+                await this._move(keys).catch(() => this._move(keys));   // iOS מנתק את החיבור ברקע — ניסיון שני פותח חדש
+                this.lastErr = '';
+            } catch (e) {
+                this._fail(e);
+                keys.forEach(k => {
+                    if (!(k in this._direct)) { this._dirty.add(k); return; }   // עדיין שמור ב-localStorage, יעבור בפעם הבאה
+                    this._mem[k] = this._direct[k];                             // לא נשמר בשום מקום — חוזרים לערך האמיתי
+                    delete this._direct[k];
+                    if (typeof showAlert === 'function') showAlert(`השינוי האחרון לא נשמר במכשיר (${this.lastErr}).`);
+                });
+                return false;
+            }
+        }
+        return true;
+    },
+    async _move(keys) {
+        const moved = {};
+        await this._tx('readwrite', store => keys.forEach(k => {
+            // קוראים עכשיו ולא בזמן השמירה: חלון נוסף של האפליקציה אולי כתב בינתיים, או כבר העביר
+            const v = k in this._direct ? this._mem[k] : localStorage.getItem(k);
+            if (v === null || v === undefined) return;
+            moved[k] = v;
+            if (v === 'null') store.delete(k); else store.put(v, k);
+        }));
+        const marks = new Set();
+        try { (JSON.parse(localStorage.getItem(this.MARK)) || []).forEach(k => marks.add(k)); } catch (e) {}
+        Object.keys(moved).forEach(k => {
+            if (k in this._direct) {
+                if (this._mem[k] !== moved[k]) return;
+                delete this._direct[k];
+                localStorage.removeItem(k);
+            } else if (localStorage.getItem(k) === moved[k]) localStorage.removeItem(k);
+            if (moved[k] === 'null') marks.delete(k); else marks.add(k);
+        });
+        localStorage.setItem(this.MARK, JSON.stringify([...marks]));
+    },
+    // safe — האם כל מה שנשמר נמצא על המכשיר ולא רק בזיכרון. נקרא לפני מחיקת הסשן ולפני טעינה מחדש.
+    async safe() {
+        const direct = Object.keys(this._direct);
+        if (!direct.length) return true;
+        await this.flush();
+        return !this.lastErr;
+    },
+    forgetLost() {
+        try { localStorage.setItem(this.MARK, JSON.stringify((JSON.parse(localStorage.getItem(this.MARK)) || []).filter(k => !this.lost.includes(k)))); } catch (e) {}
+    },
+
+    // ── IndexedDB ──
+    _fail(e) { this.lastErr = (e && (e.name !== 'Error' && e.name || e.message)) || 'שגיאה לא ידועה'; console.error('GymPro: big store', e); },
+    _open() {
+        if (this._db) return Promise.resolve(this._db);
+        return new Promise((res, rej) => {
+            const req = indexedDB.open(this.DB, 1);
+            req.onupgradeneeded = () => req.result.createObjectStore(this.STORE);
+            req.onerror = () => rej(req.error);
+            req.onsuccess = () => {
+                const db = this._db = req.result;
+                db.onclose = () => { if (this._db === db) this._db = null; };
+                res(db);
+            };
+        });
+    },
+    _tx(mode, work) {
+        const run = this._open().then(db => new Promise((res, rej) => {
+            const tx = db.transaction(this.STORE, mode, { durability: 'strict' });
+            tx.oncomplete = () => res();
+            tx.onerror = tx.onabort = () => rej(tx.error || new Error('הכתיבה נקטעה'));
+            work(tx.objectStore(this.STORE));
+        }));
+        let timer;
+        const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('אין תשובה מהאחסון')), mode === 'readonly' ? 4000 : 15000); });
+        return Promise.race([run, limit]).catch(e => { this._db = null; throw e; }).finally(() => clearTimeout(timer));
+    },
+    async _readAll() {
+        const out = {};
+        await this._tx('readonly', store => this.KEYS.forEach(k => {
+            const r = store.get(k);
+            r.onsuccess = () => { if (typeof r.result === 'string') out[k] = r.result; };
+        }));
+        return out;
+    },
+
+    // הנתונים קיימים אבל לא נקראו. לא ממשיכים: אפליקציה "ריקה" הייתה שומרת מעליהם ודוחפת את הריק לענן.
+    _showBlocked() {
+        const show = () => {
+            const el = document.createElement('div');
+            el.id = 'storage-blocked';
+            el.innerHTML = `<h2>הנתונים לא נטענו</h2><p>האימונים ויומן המזון שמורים במכשיר, אבל הדפדפן לא החזיר אותם. לא נמחק דבר.</p>
+                <button type="button">נסה שוב</button><p class="sb-why">אם זה חוזר: סגור את האפליקציה לגמרי ופתח שוב.<br>סיבה: <bdi></bdi></p>`;
+            el.querySelector('bdi').textContent = this.lastErr;
+            el.querySelector('button').onclick = () => window.location.reload();
+            document.body.appendChild(el);
+        };
+        if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+    }
+};
+if (typeof indexedDB === 'undefined') BigStore.state = 'off';
+else {
+    // חלון נוסף של האפליקציה שמר — הזיכרון כאן מתעדכן. מחיקה (null) היא ההעברה שלו, לא שינוי.
+    window.addEventListener('storage', e => {
+        if (e.key && e.newValue !== null && BigStore.has(e.key)) { BigStore._mem[e.key] = e.newValue; delete BigStore._direct[e.key]; }
+    });
+    BigStore.load();
+}
+// BIGSTORE-END
+
+// onAppReady — במקום DOMContentLoaded בכל קוד עלייה שנוגע בנתונים: רץ אחרי שגם ה-DOM וגם BigStore מוכנים
+function onAppReady(fn) { document.addEventListener('DOMContentLoaded', () => BigStore.whenReady(fn)); }
+function reloadApp() { BigStore.safe().catch(() => {}).then(() => window.location.reload()); }
+
 const StorageManager = {
     KEY_WEIGHTS:      'gympro_weights',
     KEY_WEIGHTS_MODE: 'gympro_weights_mode',  // { exName: { kg, plates } } — משקל אחרון לפי יחידה
@@ -162,22 +359,34 @@ const StorageManager = {
         return this.saveData(this.KEY_CARDIO_PREFS, merged);
     },
 
+    // גישה גולמית לכל מפתח, בלי לדעת איפה הוא יושב. קוד שעובר על "כל המפתחות" חייב לעבור כאן ולא ב-localStorage.
+    getRaw(key) { return BigStore.has(key) ? BigStore.get(key) : localStorage.getItem(key); },
+    setRaw(key, str) { if (BigStore.has(key)) BigStore.set(key, str); else localStorage.setItem(key, str); },
+    removeRaw(key) { if (BigStore.has(key)) BigStore.remove(key); else localStorage.removeItem(key); },
+    appKeys() {
+        const keys = new Set();
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (this._isAppKey(k) && !BigStore.has(k)) keys.add(k); }
+        BigStore.KEYS.forEach(k => { if (BigStore.get(k) !== null) keys.add(k); });
+        return [...keys];
+    },
+
     getData(key) {
-        try { return JSON.parse(localStorage.getItem(key)); }
+        const raw = BigStore.has(key) ? BigStore.get(key) : undefined;   // מחוץ ל-try: "עוד לא נטען" אינו "ריק"
+        try { return JSON.parse(raw === undefined ? localStorage.getItem(key) : raw); }
         catch(e) { console.error('GymPro: storage read error', key, e); return null; }
     },
 
     // quiet — הקורא מציג את הכשל בעצמו (למשל שמירת אימון), בלי ההודעה הכללית
     saveData(key, data, quiet) {
         try {
-            localStorage.setItem(key, JSON.stringify(data));
+            this.setRaw(key, JSON.stringify(data));
             if (this._COACH_DRIVE_KEYS.includes(key)) this._coachDriveChanged();
             return true;
         } catch(e) {
             console.error('GymPro: storage write error', key, e);
             this._lastWriteErr = (e && e.name) || 'Error';
             if (this._writeFails) this._writeFails.push(key);
-            else if (this.isQuotaFail() && !quiet) showAlert('האחסון במכשיר מלא, והשינוי האחרון לא נשמר. ' + this.FREE_SPACE_HOW);
+            else if (this.isQuotaFail() && !quiet) showAlert('האחסון של האפליקציה מלא, והשינוי האחרון לא נשמר. ' + this.FREE_SPACE_HOW);
             return false;
         }
     },
@@ -199,7 +408,7 @@ const StorageManager = {
     // ── מקום באחסון המקומי (v19.23.3) ─────────────────────────────────────────
     // עד v19.23.2 התקרה התגלתה רק כשאימון כבר לא נשמר. עכשיו: אזהרה מוקדמת בעלייה
     // (maybeShowStorageBanner), וכל כשל כתיבה נושא את סיבתו.
-    FREE_SPACE_HOW: 'כדי לפנות מקום: הגדרות ← מאמן ← מחק היסטוריה (שיחות עם המאמן), או מחיקת אימונים ישנים מהארכיון אחרי ייצוא גיבוי מלא.',
+    FREE_SPACE_HOW: 'כדי לפנות מקום: הגדרות ← מאמן ← מחק היסטוריה (שיחות עם המאמן), ואז לסגור את האפליקציה ולפתוח אותה שוב. אין צורך למחוק אימונים.',
     STORAGE_LABELS: {
         gympro_archive: 'ארכיון אימונים', gympro_food_log: 'יומן מזון', gympro_food_db: 'מאגר מזון',
         gympro_nutrition_raw: 'קובץ MFP', gympro_nutrition_daily: 'סיכומי תזונה', gympro_sleep_daily: 'שינה והתאוששות',
@@ -210,7 +419,7 @@ const StorageManager = {
     _lastWriteErr: '',
     isQuotaFail() { return /quota/i.test(this._lastWriteErr); },
     writeFailReason() {
-        return this.isQuotaFail() ? 'האחסון במכשיר מלא' : `הדפדפן דחה את הכתיבה (${this._lastWriteErr || 'סיבה לא ידועה'})`;
+        return this.isQuotaFail() ? 'האחסון של האפליקציה מלא' : `הדפדפן דחה את הכתיבה (${this._lastWriteErr || 'סיבה לא ידועה'})`;
     },
 
     // storageShares — מה תופס מקום, מהגדול לקטן. באחוזים ולא ב-MB: תו עברי עולה כפול ב-Safari,
@@ -303,11 +512,9 @@ const StorageManager = {
 
     _deviceHasUserData() {
         try {
-            const arch = localStorage.getItem(this.KEY_ARCHIVE);
+            const arch = this.getRaw(this.KEY_ARCHIVE);
             if (arch && arch.length > 2) return true;   // '[]' = ארכיון ריק
-            let n = 0;
-            for (let i = 0; i < localStorage.length; i++) if (this._isAppKey(localStorage.key(i))) n++;
-            return n >= 12;   // התקנה טרייה מחזיקה רק קומץ מפתחות (ערכת צבעים וכד')
+            return this.appKeys().length >= 12;   // התקנה טרייה מחזיקה רק קומץ מפתחות (ערכת צבעים וכד')
         } catch (e) { return true; }   // לא ניתן לבדוק — מניחים שיש דאטה (הצד הבטוח)
     },
 
@@ -846,7 +1053,7 @@ const StorageManager = {
         }
         showConfirm(`ייבוא ${entries.length} חיבורים והגדרות ידרוס את הקיימים. להמשיך?`, () => {
             try {
-                entries.forEach(([k, v]) => localStorage.setItem(k, v));
+                entries.forEach(([k, v]) => this.setRaw(k, v));
             } catch (e) {
                 showAlert('שגיאה בשמירת החיבורים.');
                 return;
@@ -861,9 +1068,9 @@ const StorageManager = {
                         FirebaseManager._holdSync();   // הנתונים לא הגיעו — אסור שהמכשיר ידרוס את הענן
                         return `החיבורים שוחזרו, אבל משיכת הנתונים מהענן נכשלה: ${e.message}.\n${FirebaseManager.SYNC_HELD_TEXT}`;
                     })
-                    .then(msg => showAlert(msg, () => { window.location.reload(); }));
+                    .then(msg => showAlert(msg, () => { reloadApp(); }));
             } else {
-                showAlert('החיבורים שוחזרו בהצלחה!', () => { window.location.reload(); });
+                showAlert('החיבורים שוחזרו בהצלחה!', () => { reloadApp(); });
             }
         });
     },
@@ -899,10 +1106,7 @@ const StorageManager = {
 
     buildFullBackup() {
         const keys = {};
-        for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (this._isAppKey(k)) keys[k] = localStorage.getItem(k);
-        }
+        this.appKeys().forEach(k => { keys[k] = this.getRaw(k); });
         return {
             type: 'gympro_full_backup',
             version: (typeof window !== 'undefined' && window._gymproVersion) || 'unknown',
@@ -943,8 +1147,7 @@ const StorageManager = {
 
         // בדיקת שפיות: קובץ עם הרבה פחות מפתחות מהקיים במכשיר = חלקי/פגום.
         // בלי האזהרה הזו שחזור כזה מוחק הכל ומחזיר רק חלק — בשקט.
-        let curCount = 0;
-        for (let i = 0; i < localStorage.length; i++) if (this._isAppKey(localStorage.key(i))) curCount++;
+        const curCount = this.appKeys().length;
         const warn = (curCount > 10 && count < curCount * 0.7)
             ? `\n\nשים לב: הקובץ מכיל ${count} מפתחות בלבד, ובמכשיר יש ${curCount}. ייתכן שהוא חלקי או פגום.`
             : '';
@@ -953,15 +1156,10 @@ const StorageManager = {
             // רשת ביטחון אוטומטית — צילום המצב הנוכחי לפני שדורסים אותו
             try { this.exportFullBackup(); } catch (e) { console.warn('GymPro: pre-restore backup failed', e); }
             // מחיקת כל מפתחות האפליקציה הקיימים — שחזור מדויק, בלי שאריות
-            const toRemove = [];
-            for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
-                if (this._isAppKey(k)) toRemove.push(k);
-            }
-            toRemove.forEach(k => localStorage.removeItem(k));
+            this.appKeys().forEach(k => this.removeRaw(k));
             try {
                 Object.keys(payload.keys).forEach(k => {
-                    if (this._isAppKey(k)) localStorage.setItem(k, String(payload.keys[k]));
+                    if (this._isAppKey(k)) this.setRaw(k, String(payload.keys[k]));
                 });
             } catch (e) {
                 console.error('GymPro: full backup restore error', e);
@@ -985,7 +1183,7 @@ const StorageManager = {
     // שההחלטה תהיה מושכלת. בחירה ב"קובץ" משאירה את המכשיר עם נתוני הקובץ —
     // והשמירה הבאה לענן תדרוס אותו, וזו בדיוק משמעות הבחירה.
     _afterFullRestore(payload) {
-        const done = (msg) => showAlert(msg, () => { window.location.reload(); });
+        const done = (msg) => showAlert(msg, () => { reloadApp(); });
         if (typeof FirebaseManager === 'undefined') { done('הגיבוי שוחזר בהצלחה!'); return; }
         // מפתח הקונפיג הוחלף זה עתה — איפוס מצב המנהל, אחרת נעבוד מול חיבור ישן
         FirebaseManager._initialized = false;
@@ -1441,7 +1639,7 @@ const StorageManager = {
             if (data.foodDb)         this.saveData(this.KEY_FOOD_DB, data.foodDb);
             if (data.bodyProfile)    this.saveData(this.KEY_BODY_PROFILE, data.bodyProfile);
             if (data.bodylog)        this.saveData(this.KEY_BODYLOG, data.bodylog);
-            showAlert("התבניות נטענו בהצלחה!", () => { window.location.reload(); });
+            showAlert("התבניות נטענו בהצלחה!", () => { reloadApp(); });
         });
     },
 
@@ -1716,7 +1914,7 @@ const StorageManager = {
     // clearNutrition — מוחק את כל נתוני התזונה (סיכום יומי + קובץ גולמי).
     clearNutrition() {
         localStorage.removeItem(this.KEY_NUTRITION_DAILY);
-        localStorage.removeItem(this.KEY_NUTRITION_RAW);
+        this.removeRaw(this.KEY_NUTRITION_RAW);
     },
 
     // הערה יומית — מפתח עצמאי מ-NUTRITION_DAILY כדי לא להידרס ע"י recompute/ייבוא MFP/Health,
@@ -2465,7 +2663,7 @@ const StorageManager = {
     },
 
     getAIHistory() {
-        try { return JSON.parse(localStorage.getItem(this.KEY_AI_HISTORY)) || []; }
+        try { return JSON.parse(this.getRaw(this.KEY_AI_HISTORY)) || []; }
         catch(e) { console.error('GymPro: AI history read error', e); return []; }
     },
 
@@ -2479,12 +2677,12 @@ const StorageManager = {
         // לדחיפה חוזרת — ב-visibilitychange, בעלייה, ובחזרת הרשת.
         this._markCloudDirty('ai');
         try {
-            localStorage.setItem(this.KEY_AI_HISTORY, JSON.stringify(limited));
+            this.setRaw(this.KEY_AI_HISTORY, JSON.stringify(limited));
         } catch(e) {
             console.error('GymPro: AI history write error', e);
             if (e.name === 'QuotaExceededError') {
                 // ניסיון חירום: שמור 100 אחרונות בלבד
-                try { localStorage.setItem(this.KEY_AI_HISTORY, JSON.stringify(arr.slice(-100))); }
+                try { this.setRaw(this.KEY_AI_HISTORY, JSON.stringify(arr.slice(-100))); }
                 catch { /* כשל מוחלט — ממשיכים ללא שמירה */ }
             }
         }
@@ -2497,7 +2695,7 @@ const StorageManager = {
     },
 
     clearAIHistory() {
-        localStorage.removeItem(this.KEY_AI_HISTORY);
+        this.removeRaw(this.KEY_AI_HISTORY);
         localStorage.removeItem(this.KEY_AI_DISPLAY_CUTOFF);
         localStorage.removeItem(this.KEY_COACH_MEMORY);
     },

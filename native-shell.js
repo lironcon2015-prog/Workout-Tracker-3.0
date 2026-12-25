@@ -251,10 +251,12 @@ window.GPNative = (function () {
     function _snapshotLS() {
         const out = {};
         for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); out[k] = localStorage.getItem(k); }
+        BigStore.KEYS.forEach(k => { const v = BigStore.get(k); if (v !== null) out[k] = v; else delete out[k]; });   // זורק עד שהנתונים נטענו
         return out;
     }
     async function flushMirror() {
         _flushTimer = null;
+        if (BigStore.state !== 'on' && BigStore.state !== 'off') return;   // מראה בלי הארכיון הייתה דורסת את הטובה
         const fs = P('Filesystem'), g = P('GymProNative');
         if (!fs) return;
         const { secrets, rest } = gpMirrorSplit(_snapshotLS(), _secretKeys());
@@ -276,14 +278,16 @@ window.GPNative = (function () {
         _flushTimer = setTimeout(flushMirror, 2500);
     }
     async function restoreIfWiped() {
+        await new Promise(res => document.addEventListener('DOMContentLoaded', () => BigStore.whenReady(res)));   // storage.js נטען אחרי הקובץ הזה
         const hasApp = Object.keys(_snapshotLS()).some(k => /^gympro_/.test(k));
-        if (hasApp) return 0;
+        if (hasApp && !BigStore.lost.length) return 0;
         const fs = P('Filesystem'), g = P('GymProNative');
         const file = fs ? await safe(async () => JSON.parse((await fs.readFile({ path: MIRROR_FILE, directory: 'LIBRARY', encoding: 'utf8' })).data), {}) : {};
         const kc = g ? await safe(async () => (await g.keychainAll()).items || {}, {}) : {};
         const plan = gpMirrorRestorePlan(Object.keys(_snapshotLS()), file, kc);
         const keys = Object.keys(plan);
-        keys.forEach(k => { try { localStorage.setItem(k, plan[k]); } catch (e) {} });
+        keys.forEach(k => { try { StorageManager.setRaw(k, plan[k]); } catch (e) {} });
+        await BigStore.flush();
         return keys.length;
     }
 

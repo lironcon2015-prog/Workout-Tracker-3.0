@@ -220,7 +220,7 @@ function dismissStorageBanner() {
 }
 function showStorageDetails() {
     const top = StorageManager.storageShares().filter(x => x.pct >= 3).slice(0, 5).map(x => `${x.label} ${x.pct}%`);
-    showAlert(`מה תופס את האחסון של האפליקציה:\n${top.join('\n')}\n\n${StorageManager.FREE_SPACE_HOW}`);
+    showAlert(`מה תופס את האחסון של האפליקציה:\n${top.join('\n')}\n\n${StorageManager.FREE_SPACE_HOW}` + (BigStore.lastErr ? `\n\nההעברה לאחסון הגדול נכשלה: ${BigStore.lastErr}` : ''));
 }
 
 function dismissCloudSyncBanner() {
@@ -487,7 +487,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ─── INITIALIZATION ────────────────────────────────────────────────────────
 
-document.addEventListener('DOMContentLoaded', () => {
+onAppReady(() => {
     StorageManager.initDB();
     _checkNewDay();   // רושם את היום — ההחלפה הבאה תזוהה מולו
     // התוכניות/התרגילים לא נקראו — לא נדרסו. טעינה מחדש פותרת לרוב כשל קריאה רגעי.
@@ -499,6 +499,16 @@ document.addEventListener('DOMContentLoaded', () => {
     // הגנת סנכרון: מזיינים העלאות לענן רק אם המכשיר כבר מכיל דאטה (מקור-אמת).
     // מצב ריק (אחרי התקנה מחדש) נשאר חסום עד שחזור — מונע דריסת הגיבוי בענן.
     let syncState = null;   // הבדיקה מול הענן; באנר הסנכרון ממתין לה
+    if (BigStore.lost.length) {
+        // נתונים שכבר היו כאן נעלמו מהמכשיר — אסור שהחסר יידחף לענן
+        const cloud = FirebaseManager.isConfigured();
+        if (cloud) FirebaseManager._holdSync();
+        const names = BigStore.lost.map(k => StorageManager.STORAGE_LABELS[k] || k).join(', ');
+        BigStore.forgetLost();
+        setTimeout(() => showAlert(`הנתונים האלה לא נמצאו במכשיר: ${names}.\n\n` + (cloud
+            ? 'הסנכרון הושהה כדי לא לפגוע בגיבוי. לשחזור: הגדרות ← חיבורים ← שחזר.'
+            : 'אם יש לך קובץ גיבוי מלא, אפשר לשחזר ממנו בהגדרות ← חיבורים.')), 400);
+    }
     try { if (typeof FirebaseManager !== 'undefined') syncState = FirebaseManager.armSyncOnBoot(); } catch (e) {}
     // החלת ערכת הצבעים השמורה (גיבוי לסקריפט ה-head) + סנכרון השבבים
     if (typeof initColorTheme === 'function') initColorTheme();
@@ -530,7 +540,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof applyHomeSectionPref === 'function') applyHomeSectionPref();
     // השהיה קצרה: הבאנר מציג מסקנה *אחרי* ניסיון חוזר, והרשת בקר-סטארט
     // (במיוחד סלולר) לא תמיד זמינה בשנייה הראשונה — הצגה מיידית ייצרה אזעקת שווא.
-    setTimeout(async () => { await syncState; if (!maybeShowStorageBanner()) maybeShowCloudSyncBanner(); }, 3000);
+    setTimeout(async () => { await syncState; await BigStore.flush(); if (!maybeShowStorageBanner()) maybeShowCloudSyncBanner(); }, 3000);
     // רענון לא-רצוני בלי אימון פעיל — חזרה לטאב שבו המשתמש עמד, בלי לקפוץ הביתה
     if (_bootUIState && !_bootRestoredSession) restoreUIState(_bootUIState);
     // מעקב אחר מיקום הגלילה (throttle של שנייה) — כדי שהחזרה תהיה לאותה נקודה
@@ -2234,7 +2244,7 @@ function restoreAllFromCloud() {
         showCloudToast('מושך מהענן…', true, 'pending');
         // נזרק רק לפני שנכתב משהו למכשיר — לכן "לא השתנו" נכון תמיד
         FirebaseManager.restoreAllFromCloud()
-            .then(res => showAlert(FirebaseManager.describeRestore(res), () => { window.location.reload(); }),
+            .then(res => showAlert(FirebaseManager.describeRestore(res), () => { reloadApp(); }),
                   e => showAlert(`השחזור מהענן נכשל: ${e.message}. הנתונים במכשיר לא השתנו.`))
             .then(done, done);
     }, done));
@@ -5791,6 +5801,8 @@ async function copyResult() {
     // בלי שמירה שהצליחה לא ממשיכים: מכאן והלאה הסשן נמחק, והוא העותק היחיד של האימון
     if (!(_isCardio ? _saveCardioToArchive(note) : _saveToArchive(note))) { _archiveSaveFailed(copyResult); return; }
 
+    if (!(await BigStore.safe())) { _archiveSaveFailed(copyResult); return; }
+
     // גיבוי אוטומטי לענן אחרי שמירת אימון.
     // סנכרון לא-חמוש הוא דילוג מכוון (הגנת ענן), לא כשל — אין להתריע עליו.
     // בכשל אמיתי מציגים את **הסיבה**: "שגיאה בשמירת ארכיון לענן" לבדו זהה
@@ -5830,7 +5842,7 @@ async function copyResult() {
     state.workoutStartTime = null; // מניעת שחזור רפאים בעת ריענון העמוד
     stopSessionTimer();
     haptic('success');
-    showAlert("האימון נשמר! הסיכום הועתק ללוח.", () => { window.location.reload(); });
+    showAlert("האימון נשמר! הסיכום הועתק ללוח.", () => { reloadApp(); });
 }
 
 // ARCHIVE-SUMMARY-START — בלוק טהור, נבדק ב-test/archive-summary.test.js וב-test/unified-compact.test.js.

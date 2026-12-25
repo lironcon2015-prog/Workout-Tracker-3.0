@@ -254,16 +254,6 @@ const BASIC_FOODS = _BASIC_RAW.map((x, i) => ({
 // נרמול לחיפוש — trim + הסרת ניקוד/טעמים עבריים
 function _fdNorm(s) { return String(s || '').trim().replace(/[֑-ׇ]/g, ''); }
 
-// התאמה גמישה: substring רציף, או טוקן בודד מהשאילתה שמופיע בשם.
-// ("גרעיני תירס" יתפוס פריט "תירס"; ריבוי מילים לא מחמיץ בגלל סדר)
-function _fdTokenMatch(name, q) {
-    const n = _fdNorm(name), s = _fdNorm(q);
-    if (!s) return false;
-    if (n.indexOf(s) >= 0) return true;
-    const toks = s.split(/\s+/).filter(t => t.length >= 2);
-    return toks.length ? toks.some(t => n.indexOf(t) >= 0) : false;
-}
-
 // ─── דירוג רלוונטיות (v16.88) ────────────────────────────────────────
 // פירוק שם למילים — לזיהוי התאמת מילה-שלמה מול substring ("חלב" ≠ "חלבון")
 function _fdWords(s) { return _fdNorm(s).toLowerCase().split(/[^\w֐-׿%.]+/).filter(Boolean); }
@@ -629,6 +619,18 @@ function closeFoodDiary() {
     // ריענון הצרכנים של הסיכום היומי
     try { if (typeof renderHomeTodayCards === 'function') renderHomeTodayCards(); } catch (e) {}
     try { if (typeof _refreshActiveView === 'function') _refreshActiveView(); } catch (e) {}
+}
+
+// fdOnNewDay — היום התחלף כשהיומן פתוח. עד v19.23.2 הוא נשאר על אתמול תחת הכותרת "היום", ואוכל חדש
+// נרשם לאתמול. עובר רק מי שעמד על "היום"; יום עבר שנבחר, או מנה פתוחה לעריכה — נשארים, והכותרת מתעדכנת.
+function fdOnNewDay(prevDay) {
+    const ov = document.getElementById('food-diary');
+    if (!ov || ov.style.display === 'none') return;
+    const editing = ['fd-portion-sheet', 'fd-meal-sheet'].some(id => { const el = document.getElementById(id); return !!el && el.classList.contains('open'); });
+    const move = _fdDate === prevDay && !editing;
+    if (move) _fdDate = _blTodayStr();
+    fdRender();
+    if (move) _fdToast('התחיל יום חדש — היומן עבר להיום');
 }
 
 function fdShiftDay(n) {

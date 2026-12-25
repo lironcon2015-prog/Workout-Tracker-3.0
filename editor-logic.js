@@ -415,17 +415,6 @@ function _managerCardSubtitle(key, count) {
     return `${cfg.rounds} סבבים · ${f(cfg.workSec)} / ${f(cfg.restSec)}`;
 }
 
-function deleteWorkout(key) {
-    showConfirm(`האם למחוק את תוכנית ${key}?`, () => {
-        delete state.workouts[key];
-        if (state.workoutMeta[key]) delete state.workoutMeta[key];
-        StorageManager.saveData(StorageManager.KEY_DB_WORKOUTS, state.workouts);
-        StorageManager.saveData(StorageManager.KEY_META, state.workoutMeta);
-        renderManagerList(); renderWorkoutMenu();
-        autoSaveConfigToCloud();
-    });
-}
-
 function duplicateWorkout(key) {
     const newName = key + " Copy";
     if (state.workouts[newName]) { showAlert("שם התוכנית כבר קיים"); return; }
@@ -950,50 +939,10 @@ function _getClusterLabel(cluster) {
     return { title: 'בלוק סבב', type: 'block' };
 }
 
-function toggleMainStatus(idx) { managerState.exercises[idx].isMain = !managerState.exercises[idx].isMain; renderEditorList(); }
-function changeSetCount(idx, delta) { let c = managerState.exercises[idx].sets + delta; if (c < 1) c = 1; managerState.exercises[idx].sets = c; renderEditorList(); }
-function moveExInEditor(idx, dir) { if (idx + dir < 0 || idx + dir >= managerState.exercises.length) return; const t = managerState.exercises[idx]; managerState.exercises[idx] = managerState.exercises[idx + dir]; managerState.exercises[idx + dir] = t; renderEditorList(); }
 function removeExFromEditor(idx) { managerState.exercises.splice(idx, 1); renderEditorList(); }
-// ─── דרופ סט בתוכנית (v18.7) ──────────────────────────────────────────────
-// דגל ברמת פריט התוכנית. תרגיל בתוך סבב לא מקבל דרופ — הזרימה שם מקוננת ממילא.
-function toggleDropSetFlag(idx) {
-    const item = managerState.exercises[idx];
-    if (!item || item.type === 'cluster') return;
-    item.dropSet = !item.dropSet;
-    if (item.dropSet && !item.dropPct) item.dropPct = 20;
-    haptic('light');
-    renderEditorList();
-}
 
-function changeDropPct(idx, delta) {
-    const item = managerState.exercises[idx];
-    if (!item) return;
-    let v = (item.dropPct || 20) + delta;
-    if (v < 5) v = 5;
-    if (v > 60) v = 60;
-    item.dropPct = v;
-    renderEditorList();
-}
-
-function changeClusterRounds(idx, delta) { let v = managerState.exercises[idx].rounds + delta; if (v < 1) v = 1; managerState.exercises[idx].rounds = v; renderEditorList(); }
-function changeClusterRest(idx, delta) { let v = managerState.exercises[idx].clusterRest + delta; if (v < 0) v = 0; managerState.exercises[idx].clusterRest = v; renderEditorList(); }
 function addClusterToEditor() { managerState.exercises.push({ type: 'cluster', rounds: 3, clusterRest: 120, exercises: [] }); renderEditorList(); }
 function removeExFromCluster(clusterIdx, exIdx) { managerState.exercises[clusterIdx].exercises.splice(exIdx, 1); renderEditorList(); }
-
-// moveExInCluster — שינוי סדר תרגילים בתוך סבב. התוויות (A1/B2) והאינדקסים
-// ב-onclick נגזרים מחדש בכל renderEditorList, ולכן ההחלפה במערך מספיקה.
-function moveExInCluster(clusterIdx, exIdx, dir) {
-    const cluster = managerState.exercises[clusterIdx];
-    if (!cluster || cluster.type !== 'cluster') return;
-    const arr = cluster.exercises || [];
-    const target = exIdx + dir;
-    if (target < 0 || target >= arr.length) return;
-    const tmp = arr[exIdx];
-    arr[exIdx] = arr[target];
-    arr[target] = tmp;
-    haptic('light');
-    renderEditorList();
-}
 
 // PLANRENAME-START — בלוק טהור, נבדק ב-test/plan-rename.test.js (אל תסיר את הסמנים)
 // שינוי שם תוכנית: הארכיון מזהה תוכנית לפי entry.type. בלי עדכון, האימונים הקודמים
@@ -1514,9 +1463,6 @@ function selTap(name) {
     renderSelectorList();
 }
 
-// תאימות: קוראים ישנים שבחרו תרגיל בודד
-function selectExerciseFromList(exName) { _selPicked = [exName]; selCommit(); }
-
 function _selBackToEditor() {
     state.historyStack.pop();
     _setNavDirection('back');
@@ -1796,7 +1742,9 @@ function updateFirebaseStatus() {
         const waiting  = stores.filter(([k]) => sync[k + 'Ok'] !== false && sync[k + 'PendingAt'] > 0);
         const okTimes = stores.map(([k]) => sync[k + 'OkAt'] || (sync[k + 'Ok'] === true ? sync[k + 'At'] : null)).filter(Boolean);
         const fmt = t => new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-        if (failed.length) {
+        if (FirebaseManager._isSyncHeld()) {
+            html += `<br><span style="color:var(--danger);font-weight:700;font-size:0.85em;">&#9888; ${escapeHtml(FirebaseManager.SYNC_HELD_TEXT)}</span>`;
+        } else if (failed.length) {
             const list = failed.map(([k, l]) => l + (sync[k + 'Err'] === 'size' ? ' (גדול מדי)' : '')).join(', ');
             const fTimes = failed.map(([k]) => sync[k + 'FailAt']).filter(Boolean);
             const since = fTimes.length ? ' מאז ' + fmt(Math.min(...fTimes)) : '';
@@ -1831,6 +1779,7 @@ function saveWorkoutManagerToCloud() {
         return;
     }
     if (StorageManager._dbSuspect) { showAlert('לא נשמר לענן: ' + StorageManager.dbSuspectReason()); return; }
+    if (!FirebaseManager._isSyncArmed()) { showAlert('לא נשמר לענן. ' + FirebaseManager.SYNC_HELD_TEXT); return; }
     FirebaseManager.saveConfigToCloud().then(ok => {
         showAlert(ok ? 'הקונפיגורציה נשמרה בענן!' : 'שגיאה בשמירה לענן — ' + FirebaseManager.describeSyncFailure('config') + '.');
     });
@@ -1952,19 +1901,6 @@ function _applyEditorKindUI() {
     }
     _edRenderHero();
     _edRefreshSave();
-}
-
-function _ecStep(field, delta) {
-    if (!_editorCardio) return;
-    const steps = { rounds: 1, workSec: 15, restSec: 15, prepSec: 5, targetSec: 300 };
-    const lims  = { rounds: [1, 30], workSec: [10, 3600], restSec: [0, 1800], prepSec: [0, 60], targetSec: [300, 21600] };
-    const step = steps[field] || 1, lim = lims[field] || [0, 9999];
-    let v = Number(_editorCardio[field]) || 0;
-    v += delta * step;
-    if (field === 'targetSec' && v < lim[0]) { _editorCardio.targetSec = null; haptic('light'); renderEditorCardioFields(); return; }
-    _editorCardio[field] = Math.max(lim[0], Math.min(lim[1], v));
-    haptic('light');
-    renderEditorCardioFields();
 }
 
 function _ecAddCombo() {
@@ -2327,11 +2263,6 @@ function _edMono(name) {
 }
 
 // ─── רשימת ניהול התוכניות ───────────────────────────────────────────────────
-function _edWhen(meta) {
-    if (meta && meta.isDeloadOnly) return 'deload';
-    if (meta && meta.availableInDeload) return 'both';
-    return 'regular';
-}
 
 function renderManagerList() {
     const list = document.getElementById('manager-list');
@@ -2618,8 +2549,6 @@ function edRepRangeInput() {
     _edRrCust = false;
     edSetRepRange(a, b);
 }
-
-function edToggleMain() { const ex = _edExObj(); if (!ex) return; ex.isMain = !ex.isMain; haptic('light'); _edExChanged(); }
 
 // ── נגזר מ-TM בעורך (v19.21) ──
 const ED_DER_PCTS = [60, 65, 70, 75, 80, 85];

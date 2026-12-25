@@ -57,7 +57,6 @@ function _ppIdbReq(storeName, mode, fn) {
 function _ppIdbPut(store, value)  { return _ppIdbReq(store, 'readwrite', s => s.put(value)); }
 function _ppIdbGet(store, id)     { return _ppIdbReq(store, 'readonly',  s => s.get(id)); }
 function _ppIdbDel(store, id)     { return _ppIdbReq(store, 'readwrite', s => s.delete(id)); }
-function _ppIdbKeys(store)        { return _ppIdbReq(store, 'readonly',  s => s.getAllKeys()); }
 
 // ─── דחיסת תמונה (canvas → JPEG) ────────────────────────────────────────────
 // mirror=true הופך אופקית בזמן הציור — נורמליזציית מצלמה קדמית, כדי שכל

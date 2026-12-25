@@ -167,17 +167,86 @@ const StorageManager = {
         catch(e) { console.error('GymPro: storage read error', key, e); return null; }
     },
 
-    saveData(key, data) {
+    // quiet — הקורא מציג את הכשל בעצמו (למשל שמירת אימון), בלי ההודעה הכללית
+    saveData(key, data, quiet) {
         try {
             localStorage.setItem(key, JSON.stringify(data));
             if (this._COACH_DRIVE_KEYS.includes(key)) this._coachDriveChanged();
             return true;
         } catch(e) {
             console.error('GymPro: storage write error', key, e);
-            if (e.name === 'QuotaExceededError') showAlert('האחסון המקומי מלא. מחק היסטוריית שיחות AI או ייצא גיבוי כדי לפנות מקום.');
+            this._lastWriteErr = (e && e.name) || 'Error';
+            if (this._writeFails) this._writeFails.push(key);
+            else if (this.isQuotaFail() && !quiet) showAlert('האחסון במכשיר מלא, והשינוי האחרון לא נשמר. ' + this.FREE_SPACE_HOW);
             return false;
         }
     },
+
+    // collectWriteFails — מריץ שלבי כתיבה [מפתח, פונקציה] ומחזיר את המפתחות שלא נכתבו, בלי הודעה
+    // לכל אחד: שחזור מהענן כותב עשרות מפתחות, והקורא מציג תוצאה אחת. שלב שנפל אינו עוצר את הבאים.
+    _writeFails: null,
+    collectWriteFails(steps) {
+        const fails = this._writeFails = [];
+        try {
+            steps.forEach(([key, write]) => {
+                try { write(); }
+                catch (e) { console.error('GymPro: restore write error', key, e); this._lastWriteErr = (e && e.name) || 'Error'; fails.push(key); }
+            });
+        } finally { this._writeFails = null; }
+        return fails;
+    },
+
+    // ── מקום באחסון המקומי (v19.23.3) ─────────────────────────────────────────
+    // עד v19.23.2 התקרה התגלתה רק כשאימון כבר לא נשמר. עכשיו: אזהרה מוקדמת בעלייה
+    // (maybeShowStorageBanner), וכל כשל כתיבה נושא את סיבתו.
+    FREE_SPACE_HOW: 'כדי לפנות מקום: הגדרות ← מאמן ← מחק היסטוריה (שיחות עם המאמן), או מחיקת אימונים ישנים מהארכיון אחרי ייצוא גיבוי מלא.',
+    STORAGE_LABELS: {
+        gympro_archive: 'ארכיון אימונים', gympro_food_log: 'יומן מזון', gympro_food_db: 'מאגר מזון',
+        gympro_nutrition_raw: 'קובץ MFP', gympro_nutrition_daily: 'סיכומי תזונה', gympro_sleep_daily: 'שינה והתאוששות',
+        gympro_ai_history: 'שיחות עם המאמן', gympro_coach_memory: 'זיכרון המאמן', gympro_watch_workouts: 'אימוני שעון', gympro_db_workouts: 'תוכניות',
+        gympro_db_exercises: 'מאגר תרגילים', gympro_bodylog: 'שקילות', gympro_current_session: 'אימון פתוח'
+    },
+    // STORAGEROOM-START — בלוק טהור, נבדק ב-test/storage-full.test.js (אל תסיר את הסמנים)
+    _lastWriteErr: '',
+    isQuotaFail() { return /quota/i.test(this._lastWriteErr); },
+    writeFailReason() {
+        return this.isQuotaFail() ? 'האחסון במכשיר מלא' : `הדפדפן דחה את הכתיבה (${this._lastWriteErr || 'סיבה לא ידועה'})`;
+    },
+
+    // storageShares — מה תופס מקום, מהגדול לקטן. באחוזים ולא ב-MB: תו עברי עולה כפול ב-Safari,
+    // ולכן גודל מוחלט היה מטעה.
+    storageShares() {
+        const rows = [];
+        let total = 0;
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            const chars = key.length + (localStorage.getItem(key) || '').length;
+            total += chars;
+            rows.push({ key, chars, label: this.STORAGE_LABELS[key] || key });
+        }
+        rows.forEach(x => { x.pct = total ? Math.round(x.chars / total * 100) : 0; });
+        return rows.sort((a, b) => b.chars - a.chars);
+    },
+
+    // isStorageLow — אין API שמחזיר את התקרה של localStorage, והיא שונה בין דפדפנים. לכן בודקים
+    // בפועל: כותבים מחרוזת עברית באורך המרווח הדרוש ומוחקים מיד. מתחת ל-ROOM_SKIP_CHARS רחוקים
+    // מכל תקרה מוכרת, ולא כותבים כלל. המפתח בלי קידומת gympro — לא נכנס לגיבוי ולמראה של iOS.
+    ROOM_KEY: '__gp_room',
+    ROOM_SKIP_CHARS: 1500000,
+    ROOM_MIN_CHARS: 300000,         // בערך חודש של אימונים עם סדרת דופק ויומן מזון
+    isStorageLow() {
+        try {
+            localStorage.removeItem(this.ROOM_KEY);   // שארית מבדיקה שנקטעה
+            if (this.storageShares().reduce((sum, x) => sum + x.chars, 0) < this.ROOM_SKIP_CHARS) return false;
+            localStorage.setItem(this.ROOM_KEY, 'א'.repeat(this.ROOM_MIN_CHARS));
+            return false;
+        } catch (e) {
+            return /quota/i.test((e && e.name) || '');
+        } finally {
+            try { localStorage.removeItem(this.ROOM_KEY); } catch (e) { /* אחסון חסום */ }
+        }
+    },
+    // STORAGEROOM-END
 
     // דאטה שנכנסת לקבצי המאמן בדרייב (coach-drive-logic.js) — שמירה שלה מתזמנת סנכרון.
     // כל הכתיבות של המפתחות האלה עוברות ב-saveData, ולכן זו נקודת החיבור היחידה.
@@ -460,10 +529,10 @@ const StorageManager = {
 
     // ── Archive ──────────────────────────────────────────────────────────
 
-    saveToArchive(workoutObj) {
+    saveToArchive(workoutObj, quiet) {
         let history = this.getData(this.KEY_ARCHIVE) || [];
         history.unshift(workoutObj);
-        return this.saveData(this.KEY_ARCHIVE, history);
+        return this.saveData(this.KEY_ARCHIVE, history, quiet);
     },
 
     getArchive() {
@@ -476,13 +545,13 @@ const StorageManager = {
         this.saveData(this.KEY_ARCHIVE, history);
     },
 
-    updateArchiveEntry(timestamp, patch) {
+    updateArchiveEntry(timestamp, patch, quiet) {
         let history = this.getArchive();
         const idx = history.findIndex(h => h.timestamp === timestamp);
         if (idx === -1) return false;
         // מיזוג — תומך גם בהחלפה מלאה (אובייקט שלם) וגם ב-patch חלקי (למשל {aiSummary})
         history[idx] = Object.assign({}, history[idx], patch);
-        return this.saveData(this.KEY_ARCHIVE, history);
+        return this.saveData(this.KEY_ARCHIVE, history, quiet);
     },
 
     // ── Analytics Prefs ─────────────────────────────────────────────────
@@ -786,16 +855,13 @@ const StorageManager = {
             // (ארכיון אימונים + תזונה + שקילה + יומן מזון + שיחות AI), ואז reload.
             if (FirebaseManager.isConfigured()) {
                 if (typeof showCloudToast === 'function') showCloudToast('מסנכרן נתונים מהענן…', true);
-                FirebaseManager.restoreAllFromCloud().then(res => {
-                    const parts = [];
-                    if (res.archive) parts.push(`${res.archive} אימונים`);
-                    if (res.config)  parts.push('תזונה ושקילה');
-                    if (res.ai)      parts.push('שיחות AI');
-                    const summary = parts.length ? ' (' + parts.join(', ') + ')' : '';
-                    showAlert('החיבורים והנתונים שוחזרו מהענן' + summary + '!', () => { window.location.reload(); });
-                }).catch(() => {
-                    showAlert('החיבורים שוחזרו, אך המשיכה מהענן נכשלה (בדוק רשת). אפשר לטעון ידנית מההגדרות.', () => { window.location.reload(); });
-                });
+                FirebaseManager.restoreAllFromCloud()
+                    .then(res => 'החיבורים שוחזרו.\n' + FirebaseManager.describeRestore(res))
+                    .catch(e => {
+                        FirebaseManager._holdSync();   // הנתונים לא הגיעו — אסור שהמכשיר ידרוס את הענן
+                        return `החיבורים שוחזרו, אבל משיכת הנתונים מהענן נכשלה: ${e.message}.\n${FirebaseManager.SYNC_HELD_TEXT}`;
+                    })
+                    .then(msg => showAlert(msg, () => { window.location.reload(); }));
             } else {
                 showAlert('החיבורים שוחזרו בהצלחה!', () => { window.location.reload(); });
             }
@@ -934,13 +1000,13 @@ const StorageManager = {
                 `הגיבוי שוחזר מהקובץ (${fileWhen}).\nבענן יש נתונים מ-${this._fmtWhen(cloudTs)}.\n\n` +
                 'למשוך את הנתונים העדכניים מהענן? ביטול = להישאר עם נתוני הקובץ.',
                 () => {
-                    FirebaseManager.restoreAllFromCloud().then(res => {
-                        const parts = [];
-                        if (res.archive) parts.push(`${res.archive} אימונים`);
-                        if (res.config)  parts.push('תזונה, שינה ושקילה');
-                        if (res.ai)      parts.push('שיחות AI');
-                        done('הנתונים עודכנו מהענן' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + '!');
-                    }).catch(() => done('המשיכה מהענן נכשלה — נשארת עם נתוני הקובץ. אפשר לנסות שוב מההגדרות.'));
+                    FirebaseManager.restoreAllFromCloud()
+                        .then(res => FirebaseManager.describeRestore(res))
+                        .catch(e => {
+                            FirebaseManager._holdSync();   // המכשיר עם נתוני הקובץ הישנים — לא ידרסו את הענן
+                            return `המשיכה מהענן נכשלה: ${e.message}. במכשיר נמצאים נתוני הקובץ.\n${FirebaseManager.SYNC_HELD_TEXT}`;
+                        })
+                        .then(done);
                 },
                 () => done('הגיבוי שוחזר מהקובץ בהצלחה!')
             );
@@ -1183,7 +1249,8 @@ const StorageManager = {
         const log = (this.getBodyLog() || []).slice().sort((a, b) => a.date < b.date ? -1 : 1);
         if (log.length) {
             const cur = log[log.length - 1];
-            const cutoff = localDate(new Date(Date.now() - 7 * 86400000));
+            const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 7);
+            const cutoff = localDate(weekAgo);
             const ref = log.find(e => e.date >= cutoff) || log[0];
             weight = {
                 current: cur.weight, date: cur.date,
@@ -1390,21 +1457,38 @@ const StorageManager = {
 
     // ── AI Coach ─────────────────────────────────────────────────────────
 
-    getAIConfig() {
-        const key    = localStorage.getItem(this.KEY_GEMINI_KEY) || '';
-        const stored = localStorage.getItem(this.KEY_AI_MODELS);
-        const models = stored
-            ? stored.split(',').map(s => s.trim()).filter(Boolean)
-            : ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-        return { apiKey: key, models };
+    // AIMODELS-START
+    // דגם עיקרי, קודמו, דגם מהיר, ולבסוף הכינוי של גוגל לדגם ה-Flash האחרון — הוא ממשיך לעבוד גם אחרי שהשמות
+    // שלפניו ייסגרו. מועדי הסגירה: aistudio.google.com/docs/deprecations (נבדק 25.12.2026).
+    AI_MODELS: ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'],
+
+    // ברירות המחדל של הגרסאות הקודמות. שדה המודלים בהגדרות מתמלא מעצמו, ולכן "שמור הגדרות" שמר גם אותן והן קפאו
+    // במכשיר. רשימה ששווה לאחת מהן אינה בחירה של המשתמש. מחליפים את AI_MODELS? הקודמת עוברת לכאן.
+    AI_MODELS_PAST: [
+        ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+        ['gemini-3.1-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+        ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+    ],
+
+    // _ownAiModels — הרשימה שהמשתמש הקליד בעצמו, או [] כשהשדה ריק או מכיל ברירת מחדל
+    _ownAiModels(raw) {
+        const list = String(raw || '').split(',').map(s => s.trim()).filter(Boolean);
+        return [this.AI_MODELS, ...this.AI_MODELS_PAST].some(d => d.join() === list.join()) ? [] : list;
     },
 
+    getAIConfig() {
+        const key = localStorage.getItem(this.KEY_GEMINI_KEY) || '';
+        const own = this._ownAiModels(localStorage.getItem(this.KEY_AI_MODELS));
+        return { apiKey: key, models: own.length ? own : [...this.AI_MODELS] };
+    },
+
+    // ברירת מחדל נשמרת כריקה, כדי שהמכשיר יקבל גם את זו של הגרסאות הבאות
     saveAIConfig(apiKey, modelsString) {
         localStorage.setItem(this.KEY_GEMINI_KEY, apiKey.trim());
-        const models = modelsString.split(',').map(s => s.trim()).filter(Boolean);
-        localStorage.setItem(this.KEY_AI_MODELS, models.join(','));
+        localStorage.setItem(this.KEY_AI_MODELS, this._ownAiModels(modelsString).join(','));
         if (typeof _afterConnectionChange === 'function') _afterConnectionChange();
     },
+    // AIMODELS-END
 
     // ── MyFitnessPal Nutrition (ייבוא מ-Gmail דרך Apps Script) ───────────
     // קריאה הגנתית (v19.7.4): רשומה בלי תאריך תקין מסוננת החוצה. היא נדחפת תמיד
@@ -2592,6 +2676,7 @@ const FirebaseManager = {
                                             // הבטחה של set/commit לא נדחית באופליין אלא נשארת
                                             // תלויה לנצח; בלי התקרה הגיבוי "נתקע" בלי הצלחה ובלי כשל
     READ_TIMEOUT_MS: 8000,                  // תקרת המתנה לקריאת meta (נסבל להיכשל — ברירת מחדל 0)
+    RESTORE_TIMEOUT_MS: 120000,             // תקרה לקריאת כל הגיבוי בשחזור — בלעדיה ניתוק השאיר "משחזר…" לנצח
     _db: null,
     _initialized: false,
     _authReady: null,  // Promise שמסתיים כשה-Anonymous Auth הושלם (null = צריך לנסות שוב)
@@ -2603,22 +2688,41 @@ const FirebaseManager = {
     },
 
     // ── הגנת דריסה (Sync Guard) ───────────────────────────────────────────────
-    // מונע שמכשיר במצב ריק (אחרי התקנה מחדש) ידרוס את הגיבוי בענן עם ריק.
-    // העלאות לענן חסומות עד ש-"זויין": ע"י שחזור מוצלח, העלאה מפורשת, או
-    // grandfather בעלייה (מכשיר עם דאטה קיימת = המקור, בטוח לדחוף).
+    // מונע שמכשיר שאין בו את מה שבענן (התקנה מחדש, שחזור שלא הושלם) ידרוס את הגיבוי.
+    // העלאות חסומות עד ש-"זויין": שחזור מלא, גיבוי יזום, או עלייה של מכשיר עם דאטה כשבענן אין גיבוי.
+    // הערך: '1' = פעיל · 'hold' = מושהה, בענן יש גיבוי שלא שוחזר במלואו · אין מפתח = טרם נקבע.
     KEY_SYNC_ARMED: 'gympro_sync_armed',
+    SYNC_HELD_TEXT: 'הסנכרון לענן מושהה, כדי לא לדרוס גיבוי שעוד לא שוחזר למכשיר הזה. עד אז אימונים חדשים נשמרים במכשיר בלבד. ' +
+        'לחידוש: הגדרות ← חיבורים ← שחזר, או גבה (מחליף את מה שבענן).',
     _isSyncArmed() { return localStorage.getItem(this.KEY_SYNC_ARMED) === '1'; },
+    _isSyncHeld() { return localStorage.getItem(this.KEY_SYNC_ARMED) === 'hold'; },
     _armSync() { try { localStorage.setItem(this.KEY_SYNC_ARMED, '1'); } catch (e) {} },
+    _holdSync() {
+        try { localStorage.setItem(this.KEY_SYNC_ARMED, 'hold'); }
+        catch (e) { localStorage.removeItem(this.KEY_SYNC_ARMED); }   // אין מקום — לפחות לא חמוש; הבדיקה בעלייה תשלים
+    },
 
-    // נקרא פעם אחת בעליית האפליקציה: אם Firebase מוגדר ויש כבר דאטה מקומית
-    // משמעותית — המכשיר הזה הוא מקור-האמת, מזיינים. מצב ריק נשאר חסום.
-    armSyncOnBoot() {
-        if (this._isSyncArmed() || !this.isConfigured()) return;
-        const has = (StorageManager.getArchive().length > 0) ||
-                    (StorageManager.getBodyLog().length > 0) ||
-                    (StorageManager.getFoodDb().length > 0) ||
-                    (StorageManager.getNutritionDaily().length > 0);
-        if (has) this._armSync();
+    // נקרא פעם אחת בעליית האפליקציה, ונוגע רק במכשיר שטרם נקבע מצבו ויש בו דאטה.
+    // עד v19.23.2 הוא סומן מיד כמקור האמת: אחרי שחזור שנכשל, האימון הראשון החליף את כל הגיבוי.
+    async armSyncOnBoot() {
+        try {
+            if (this._isSyncArmed() || this._isSyncHeld() || !this.isConfigured()) return;
+            const has = (StorageManager.getArchive().length > 0) ||
+                        (StorageManager.getBodyLog().length > 0) ||
+                        (StorageManager.getFoodDb().length > 0) ||
+                        (StorageManager.getNutritionDaily().length > 0);
+            if (!has) return;
+            const cloud = await this._cloudBackupInfo();
+            if (this._isSyncArmed()) return;   // המשתמש גיבה או שחזר בזמן הבדיקה
+            if (cloud) this._holdSync(); else this._armSync();
+        } catch (e) { console.warn('GymPro: cloud backup check failed — ננסה בפתיחה הבאה', e); }
+    },
+
+    // _cloudBackupInfo — הגיבוי שכבר יושב בענן: { workouts, at }, או null אם אין. זורק את הסיבה אם אין תשובה.
+    async _cloudBackupInfo() {
+        const [meta, config] = await this._readCloud(() => Promise.all([this._readDoc('archive_meta'), this._readDoc('config')]), this.WRITE_TIMEOUT_MS);
+        if (!meta && !config) return null;
+        return { workouts: (meta && meta.total) || 0, at: Math.max((meta && meta.updatedAt) || 0, (config && config.updatedAt) || 0) };
     },
 
     getFirebaseConfig() {
@@ -2628,10 +2732,14 @@ const FirebaseManager = {
 
     saveFirebaseConfig(cfg) {
         localStorage.setItem(this.KEY_FIREBASE_CONFIG, JSON.stringify(cfg));
+        this._dropHold();
     },
+    // חיבור חדש — ההשהיה הייתה מול הענן הקודם. הבדיקה בעלייה תקבע מחדש.
+    _dropHold() { if (this._isSyncHeld()) localStorage.removeItem(this.KEY_SYNC_ARMED); },
 
     clearFirebaseConfig() {
         localStorage.removeItem(this.KEY_FIREBASE_CONFIG);
+        this._dropHold();
         this._db = null;
         this._initialized = false;
         this._authReady = null;
@@ -3112,6 +3220,14 @@ const FirebaseManager = {
     // 1MB-למסמך של Firestore. מבנה: archive_meta + archive_0, archive_1, ...
     // הכתיבה אטומית (batch). מסמך הארכיון הישן (archive) ממוגרר אוטומטית ונמחק.
 
+    // _awaitQueued — ה-meta שנקרא עשוי להיות כתיבה שלנו שעוד בתור: אחרי timeout היא לא מתבטלת,
+    // ו-get מחזיר אותה כאילו היא בענן. "אין שינוי" מולה אינו גיבוי — ממתינים לאישור השרת, ובלעדיו
+    // זה timeout ככל כתיבה. עד v19.23.2 הניסיון השני דיווח "גובה" בלי שדבר הגיע לענן.
+    async _awaitQueued(metaDoc) {
+        if (!metaDoc || !metaDoc.metadata || !metaDoc.metadata.hasPendingWrites) return;
+        await this._withTimeout(this._db.waitForPendingWrites(), this.WRITE_TIMEOUT_MS);
+    },
+
     async saveArchiveToCloud() {
         if (!this._isSyncArmed()) { console.warn('GymPro: sync not armed — דילוג על העלאת ארכיון (הגנת ענן)'); return false; }
         this._markSyncPending('archive');   // הדגל נסגר רק בהצלחה — ראה _recordSync
@@ -3135,9 +3251,9 @@ const FirebaseManager = {
                 chunks.push({ items, json: JSON.stringify(items) });
             }
 
-            let prevMeta = null;
+            let prevMeta = null, metaDoc = null;
             try {
-                const metaDoc = await this._withTimeout(col.doc('archive_meta').get(), this.READ_TIMEOUT_MS);
+                metaDoc = await this._withTimeout(col.doc('archive_meta').get(), this.READ_TIMEOUT_MS);
                 if (metaDoc.exists) prevMeta = metaDoc.data();
             } catch { /* קריאת meta נכשלה — _chunkPlan יכתוב הכל, וזו ברירת המחדל הבטוחה */ }
             const prevCount = (prevMeta && prevMeta.chunkCount) || 0;
@@ -3153,6 +3269,7 @@ const FirebaseManager = {
             // סבב ניסיון חוזר) עלתה עד כה במלוא המטען, ועכשיו היא חינם.
             if (!plan.write.length && chunkCount === prevCount &&
                 prevMeta && prevMeta.total === archive.length) {
+                await this._awaitQueued(metaDoc);
                 this._recordSync('archive', true);
                 return true;
             }
@@ -3186,58 +3303,6 @@ const FirebaseManager = {
             this._recordSync('archive', false, this._syncErrType(e), this._failDetail(e, _bytes, _t0));
             return false;
         }
-    },
-
-    async loadArchiveFromCloud() {
-        if (!await this._ensureReady()) {
-            showAlert('Firebase לא מוגדר. הגדר חיבור תחילה.');
-            return;
-        }
-        try {
-            const items = await this._fetchArchiveItems();
-            if (!items) {
-                showAlert('לא נמצאו נתוני ארכיון בענן.');
-                return;
-            }
-            // אישור לפני דריסת הארכיון המקומי — שחזור מהענן מוחק עריכות מקומיות שלא גובו
-            const localCount = (StorageManager.getArchive() || []).length;
-            showConfirm(
-                `לשחזר ${items.length} אימונים מהענן? הפעולה תדרוס את הארכיון המקומי (${localCount} אימונים).`,
-                () => {
-                    const ok = StorageManager.saveData(StorageManager.KEY_ARCHIVE, items);
-                    if (!ok) { showAlert('שגיאה: הארכיון לא נשמר מקומית (אחסון מלא?). הנתונים המקומיים לא נדרסו.'); return; }
-                    this._armSync();
-                    showAlert('הארכיון שוחזר מהענן!', () => { window.location.reload(); });
-                }
-            );
-        } catch(e) {
-            showAlert('שגיאה בטעינה מהענן: ' + e.message);
-        }
-    },
-
-    // קריאת פריטי הארכיון מהענן (chunks חדש או legacy) — ללא שמירה/UI. מניח _db מוכן.
-    // מחזיר מערך פריטים, או null אם אין ארכיון בענן (כדי לא לדרוס מקומי).
-    async _fetchArchiveItems() {
-        const col = this._db.collection('gympro_data');
-        const metaDoc = await col.doc('archive_meta').get();
-        let items = null;
-        if (metaDoc.exists && metaDoc.data().chunkCount) {
-            // מבנה chunks חדש — איחוד לפי הסדר (chunk 0 = החדשים ביותר)
-            const chunkCount = metaDoc.data().chunkCount;
-            const docs = await Promise.all(
-                Array.from({ length: chunkCount }, (_, i) => col.doc(`archive_${i}`).get())
-            );
-            items = [];
-            docs.forEach(d => { if (d.exists && Array.isArray(d.data().items)) items.push(...d.data().items); });
-            // schema 2 שומר ישן-ראשון; הארכיון המקומי חדש-ראשון. schema 1 (או meta
-            // בלי schema) כבר שמור חדש-ראשון ולכן אינו מתהפך.
-            items = this._fromChunkOrder(items, metaDoc.data().schema);
-        } else {
-            // Fallback — מבנה ישן (מסמך archive בודד) לפני מיגרציה
-            const legacy = await col.doc('archive').get();
-            if (legacy.exists && legacy.data().items) items = legacy.data().items;
-        }
-        return items ? this._decodeArchiveItems(items) : items;
     },
 
     // ── Nutrition Raw (קובץ MFP גולמי) ────────────────────────────────────────
@@ -3294,41 +3359,6 @@ const FirebaseManager = {
             console.error('GymPro saveNutritionRaw error:', e);
             this._recordSync('raw', false, this._syncErrType(e), this._failDetail(e, _bytes, _t0));
             return false;
-        }
-    },
-
-    // _loadNutritionRawSilent — מאחד את ה-chunks וטוען ל-localStorage. ללא UI;
-    // נקרא מתוך loadConfigFromCloud. לא דורס מקומי אם אין נתונים בענן.
-    async _loadNutritionRawSilent() {
-        try {
-            const col = this._db.collection('gympro_data');
-            const metaDoc = await col.doc('nutrition_raw_meta').get();
-            if (!metaDoc.exists) return;
-            const meta = metaDoc.data();
-            const chunkCount = meta.chunkCount || 0;
-            if (!chunkCount) return;                                  // אין raw בענן — אל תדרוס מקומי
-            const docs = await Promise.all(
-                Array.from({ length: chunkCount }, (_, i) => col.doc(`nutrition_raw_${i}`).get())
-            );
-            const rows = [];
-            docs.forEach(d => {
-                if (!d.exists) return;
-                const data = d.data();
-                if (typeof data.rowsJson === 'string') {
-                    try { const arr = JSON.parse(data.rowsJson); if (Array.isArray(arr)) rows.push(...arr); } catch {}
-                } else if (Array.isArray(data.rows)) {
-                    rows.push(...data.rows);   // תאימות לאחור (אם נשמר פעם כמערך)
-                }
-            });
-            if (rows.length) {
-                StorageManager.saveData(StorageManager.KEY_NUTRITION_RAW, {
-                    header:  meta.header || (rows[0] || []),
-                    rows,
-                    dateIdx: meta.dateIdx != null ? meta.dateIdx : 0
-                });
-            }
-        } catch(e) {
-            console.error('GymPro loadNutritionRaw error:', e);
         }
     },
 
@@ -3417,16 +3447,16 @@ const FirebaseManager = {
             payloads.push(JSON.stringify(days));
         }
 
-        let prevMeta = null;
+        let prevMeta = null, metaDoc = null;
         try {
-            const metaDoc = await this._withTimeout(col.doc('food_log_meta').get(), this.READ_TIMEOUT_MS);
+            metaDoc = await this._withTimeout(col.doc('food_log_meta').get(), this.READ_TIMEOUT_MS);
             if (metaDoc.exists) prevMeta = metaDoc.data();
         } catch { /* פעם ראשונה — _chunkPlan יכתוב הכל */ }
         const prevCount = (prevMeta && prevMeta.chunkCount) || 0;
         const plan = this._chunkPlan(prevMeta, payloads, 1);
 
         // אין שינוי ואין מה למחוק — הימנעות מ-commit ריק בתוך שמירת הקונפיג
-        if (!plan.write.length && chunkCount === prevCount && prevMeta) return;
+        if (!plan.write.length && chunkCount === prevCount && prevMeta) { await this._awaitQueued(metaDoc); return; }
 
         const batch = this._db.batch();
         plan.write.forEach(i => batch.set(col.doc(`food_log_${i}`), { daysJson: payloads[i], updatedAt: now }));
@@ -3438,77 +3468,6 @@ const FirebaseManager = {
         });
         await this._withTimeout(batch.commit(),
             plan.full ? this.FULL_WRITE_TIMEOUT_MS : this.WRITE_TIMEOUT_MS);
-    },
-
-    // איחוד chunks של יומן המזון וטעינה ל-localStorage. לא דורס מקומי אם אין בענן.
-    // config ישן (foodLog בתוך המסמך) מטופל ב-_applyConfigData; הקריאה כאן מגיעה
-    // אחריו, כך שהמבנה החדש גובר כשהוא קיים. מחזיר true אם נטען.
-    async _loadFoodLogSilent() {
-        try {
-            const col = this._db.collection('gympro_data');
-            const metaDoc = await col.doc('food_log_meta').get();
-            if (!metaDoc.exists) return false;
-            const chunkCount = metaDoc.data().chunkCount || 0;
-            if (!chunkCount) return false;
-            const docs = await Promise.all(
-                Array.from({ length: chunkCount }, (_, i) => col.doc(`food_log_${i}`).get())
-            );
-            const log = {};
-            docs.forEach(d => {
-                if (!d.exists || typeof d.data().daysJson !== 'string') return;
-                try { Object.assign(log, JSON.parse(d.data().daysJson)); } catch { /* chunk פגום — מדלגים */ }
-            });
-            if (!Object.keys(log).length) return false;
-            StorageManager.saveData(StorageManager.KEY_FOOD_LOG, log);
-            StorageManager.sanitizeDayKeyedData();   // יומן מהענן עלול לשאת יום עם מפתח פגום
-            return true;
-        } catch(e) {
-            console.error('GymPro loadFoodLog error:', e);
-            return false;
-        }
-    },
-
-    async loadConfigFromCloud() {
-        if (!await this._ensureReady()) {
-            showAlert('Firebase לא מוגדר. הגדר חיבור תחילה.');
-            return;
-        }
-        try {
-            // קוראים את הענן ומציגים מה יש בו לפני דריסת המקומי (הגנה מבלבול)
-            const doc = await this._db.collection('gympro_data').doc('config').get();
-            if (!doc.exists) { showAlert('לא נמצאו נתוני קונפיג בענן.'); return; }
-            const d = doc.data() || {};
-            // ימי יומן: מבנה chunks חדש (food_log_meta) גובר; fallback ל-foodLog בתוך config ישן
-            let foodDays = (d.foodLog && typeof d.foodLog === 'object') ? Object.keys(d.foodLog).length : 0;
-            try {
-                const flMeta = await this._db.collection('gympro_data').doc('food_log_meta').get();
-                if (flMeta.exists && flMeta.data().total) foodDays = flMeta.data().total;
-            } catch { /* אין מבנה חדש עדיין */ }
-            const summary = 'בענן: ' +
-                (Array.isArray(d.bodylog) ? d.bodylog.length : 0) + ' שקילות, ' +
-                (Array.isArray(d.nutritionDaily) ? d.nutritionDaily.length : 0) + ' ימי תזונה, ' +
-                foodDays + ' ימי יומן, ' +
-                (Array.isArray(d.foodDb) ? d.foodDb.length : 0) + ' פריטי מאגר';
-            showConfirm(summary + '.\nלשחזר ולדרוס את המקומי?', async () => {
-                await this._applyConfigData(d);
-                await this._loadFoodLogSilent();
-                await this._loadNutritionRawSilent();
-                this._armSync();   // שוחזר מהענן — מעכשיו בטוח לדחוף מהמכשיר הזה
-                showAlert('הקונפיג שוחזר מהענן!', () => { window.location.reload(); });
-            });
-        } catch(e) {
-            showAlert('שגיאה בטעינה מהענן: ' + e.message);
-        }
-    },
-
-    // משיכת מסמך config וכל ה-raw — ללא UI. מחזיר true אם נמצא config. מניח _db מוכן.
-    async _loadConfigSilent() {
-        const doc = await this._db.collection('gympro_data').doc('config').get();
-        if (!doc.exists) return false;
-        this._applyConfigData(doc.data());
-        await this._loadFoodLogSilent();        // יומן המזון מסונכרן ב-chunks נפרדים (v17.15)
-        await this._loadNutritionRawSilent();   // הקובץ הגולמי מסונכרן ב-chunks נפרדים
-        return true;
     },
 
     // _applyConfigData — כותב את שדות מסמך ה-config ל-localStorage. לא דורס מפתח שחסר בענן.
@@ -3575,37 +3534,117 @@ const FirebaseManager = {
         }
     },
 
-    async loadAIHistoryFromCloud() {
-        if (!await this._ensureReady()) {
-            showAlert('Firebase לא מוגדר. הגדר חיבור תחילה.');
-            return;
-        }
-        try {
-            const ok = await this._loadAIHistorySilent();
-            if (!ok) { showAlert('לא נמצאה היסטוריית שיחות בענן.'); return; }
-            this._armSync();
-            showAlert('היסטוריית שיחות שוחזרה!', () => { window.location.reload(); });
-        } catch(e) {
-            showAlert('שגיאה בטעינה מהענן: ' + e.message);
+    // ── שחזור מהענן ───────────────────────────────────────────────────────────
+    // קודם קוראים את כל הגיבוי, ורק אחר כך כותבים למכשיר — כך שכשל קריאה באמת לא משנה כלום.
+    // עד v19.23.2 הם היו שזורים: ניתוק באמצע החליף את הארכיון והודיע "הנתונים לא השתנו", וקריאה
+    // שנכשלה ביומן המזון נבלעה ודווחה כהצלחה.
+
+    // _readCloud — מריץ קריאה עם תקרת זמן. כשל נזרק כטקסט שאפשר להציג כמו שהוא.
+    async _readCloud(read, ms) {
+        if (!await this._ensureReady()) throw new Error(this._describeErr('auth', this._authFailText()));
+        try { return await this._withTimeout(read(), ms); }
+        catch (e) {
+            console.error('GymPro: cloud read error', e);
+            throw new Error(this._isTimeout(e) ? 'הענן לא ענה בזמן'
+                : (e && e.code === 'unavailable') ? 'אין חיבור לענן' : (e && (e.code || e.message)) || 'שגיאה לא ידועה');
         }
     },
-
-    // משיכת היסטוריית AI + זיכרון מאמן — ללא UI. מחזיר true אם נמצאה בענן. מניח _db מוכן.
-    async _loadAIHistorySilent() {
-        const doc = await this._db.collection('gympro_data').doc('ai_history').get();
-        if (!doc.exists || !doc.data().messages) return false;
-        StorageManager.saveAIHistory(doc.data().messages);
-        if (doc.data().coachMemory) StorageManager.setCoachMemory(doc.data().coachMemory);
-        // הכתיבות למעלה מדליקות PendingAt (כל שינוי בהיסטוריה מסמן "ממתין לגיבוי"),
-        // אבל כאן הדאטה הגיעה **מהענן** — מקומי וענן זהים, אין חוב. בלי זה כל שחזור
-        // היה מסתיים ב"ממתין לגיבוי" ובדחיפה חוזרת מיותרת של מה שזה עתה נמשך.
-        this._recordSync('ai', true);
-        return true;
+    // מהשרת בלבד: העותק המקומי של Firestore עלול להיות ישן, חלקי, או כתיבה שלא הגיעה
+    async _readDoc(id) {
+        const doc = await this._db.collection('gympro_data').doc(id).get({ source: 'server' });
+        return doc.exists ? (doc.data() || {}) : null;
+    },
+    // _readParts — מאגר מפוצל: null אם אינו בענן, אחרת { data, got, total, partial }. חלק חסר או פגום
+    // מתגלה מול meta.total (meta ישן בלי total — מול מספר המסמכים). collect מחזיר [data, כמה פריטים].
+    async _readParts(name, collect) {
+        const meta = await this._readDoc(name + '_meta');
+        if (!meta || !meta.chunkCount) return null;
+        const docs = await Promise.all(Array.from({ length: meta.chunkCount }, (_, i) => this._readDoc(`${name}_${i}`)));
+        const [data, got] = collect(docs.filter(Boolean), meta);
+        const total = typeof meta.total === 'number' ? meta.total : null;
+        return { data, got, total, partial: total !== null ? got < total : docs.some(d => !d) };
+    },
+    async _readBackup() {
+        const parse = json => { try { return JSON.parse(json); } catch (e) { return null; } };   // פגום = חסר
+        const [parts, foodLog, raw, config, ai] = await Promise.all([
+            this._readParts('archive', (docs, meta) => {
+                const items = [].concat(...docs.map(d => d.items || []));
+                return [this._decodeArchiveItems(this._fromChunkOrder(items, meta.schema)), items.length];
+            }),
+            this._readParts('food_log', docs => {
+                const log = Object.assign({}, ...docs.map(d => parse(d.daysJson)));
+                return [log, Object.keys(log).length];
+            }),
+            this._readParts('nutrition_raw', (docs, meta) => {
+                const rows = [].concat(...docs.map(d => (d.rowsJson ? parse(d.rowsJson) : d.rows) || []));
+                return [{ header: meta.header || rows[0] || [], rows, dateIdx: meta.dateIdx != null ? meta.dateIdx : 0 }, rows.length];
+            }),
+            this._readDoc('config'),
+            this._readDoc('ai_history')
+        ]);
+        let archive = parts;
+        if (!archive) {   // מבנה ישן: מסמך archive יחיד, לפני הפיצול
+            const old = await this._readDoc('archive');
+            if (old && old.items) archive = { data: this._decodeArchiveItems(old.items), got: old.items.length, total: null, partial: false };
+        }
+        return { archive, foodLog, raw, config, ai: ai && ai.messages ? ai : null };
     },
 
-    // ── Restore All (משיכה אוטומטית אחרי ייבוא קובץ חיבורים) ───────────────────
-    // משיכה מלאה שקטה: ארכיון + קונפיג (תזונה/שקילה/יומן מזון/העדפות) + היסטוריית AI.
-    // ללא pop-ups ביניים; מחזיר סיכום { archive, config, ai }. זורק אם Firebase לא מוכן.
+    // _writeBackup — כותב למכשיר את מה שנקרא, ומחזיר מה באמת קרה. מה שאינו בענן אינו נדרס;
+    // ומאגר שבענן חסר ממנו חלק — מתמזג עם מה שבמכשיר, כדי ששחזור לא ימחק אימונים או ימים.
+    _writeBackup({ archive, foodLog, raw, config, ai }) {
+        const SM = StorageManager, steps = [];
+        if (archive && archive.got) steps.push([SM.KEY_ARCHIVE, () => {
+            const have = new Set(archive.data.map(e => e.timestamp));
+            const local = archive.partial ? SM.getArchive().filter(e => !have.has(e.timestamp)) : [];
+            SM.saveData(SM.KEY_ARCHIVE, local.length ? archive.data.concat(local).sort((a, b) => b.timestamp - a.timestamp) : archive.data);
+        }]);
+        if (config) steps.push(['config', () => this._applyConfigData(config)]);
+        if (foodLog) steps.push([SM.KEY_FOOD_LOG, () => {   // אחרי הקונפיג: קונפיג ישן נושא יומן משלו, והמבנה המפוצל גובר
+            SM.saveData(SM.KEY_FOOD_LOG, foodLog.partial ? Object.assign({}, SM.getFoodLog(), foodLog.data) : foodLog.data);
+            SM.sanitizeDayKeyedData();   // יומן מהענן עלול לשאת יום עם מפתח פגום
+        }]);
+        if (raw && !(raw.partial && ((SM.getNutritionRaw() || {}).rows || []).length >= raw.got)) {
+            steps.push([SM.KEY_NUTRITION_RAW, () => SM.saveData(SM.KEY_NUTRITION_RAW, raw.data)]);
+        }
+        if (ai) steps.push([SM.KEY_AI_HISTORY, () => {
+            SM.saveData(SM.KEY_AI_HISTORY, ai.messages);
+            if (ai.coachMemory) SM.saveData(SM.KEY_COACH_MEMORY, ai.coachMemory);
+        }]);
+        const fails = SM.collectWriteFails(steps);
+        const name = k => SM.STORAGE_LABELS[k] || 'הגדרות';
+        const res = {
+            archive: archive && !fails.includes(SM.KEY_ARCHIVE) ? archive.got : 0,
+            config: !!config,
+            ai: !!ai && !fails.includes(SM.KEY_AI_HISTORY) && !fails.includes(SM.KEY_COACH_MEMORY),
+            failed: [...new Set(fails.map(name))],
+            missing: [[archive, SM.KEY_ARCHIVE], [foodLog, SM.KEY_FOOD_LOG], [raw, SM.KEY_NUTRITION_RAW]]
+                .filter(([p]) => p && p.partial)
+                .map(([p, k]) => name(k) + (p.total !== null ? ` (נמצאו ${p.got} מתוך ${p.total})` : ''))
+        };
+        res.complete = !res.failed.length && !res.missing.length;
+        return res;
+    },
+
+    // restoreAllFromCloud — בלי UI. זורק רק לפני שנכתב משהו; אחרי הכתיבה מחזיר את התוצאה, גם חלקית.
+    // הסנכרון מופעל רק אחרי שחזור מלא. אחרת הוא מושהה: מכשיר חלקי שמעלה היה דורס את הגיבוי.
+    async restoreAllFromCloud() {
+        const res = this._writeBackup(await this._readCloud(() => this._readBackup(), this.RESTORE_TIMEOUT_MS));
+        if (res.complete) this._armSync(); else this._holdSync();
+        if (res.ai) this._recordSync('ai', true);   // הגיע מהענן — אין מה לדחוף חזרה
+        return res;
+    },
+
+    // describeRestore — התוצאה במילים, זהה בכל המסכים שמשחזרים
+    describeRestore(res) {
+        const got = [res.archive && `${res.archive} אימונים`, res.config && 'תזונה, שינה ושקילה', res.ai && 'שיחות AI'].filter(Boolean);
+        if (res.complete) return got.length ? `הנתונים שוחזרו מהענן (${got.join(', ')})!` : 'לא נמצא גיבוי בענן. הנתונים במכשיר לא השתנו.';
+        return ['השחזור מהענן לא הושלם.',
+            res.failed.length && `לא נשמרו במכשיר: ${res.failed.join(', ')}. הסיבה: ${StorageManager.writeFailReason()}.`,
+            res.missing.length && `חסרים בענן: ${res.missing.join(', ')}.`,
+            got.length && 'כל השאר שוחזר.', this.SYNC_HELD_TEXT].filter(Boolean).join('\n');
+    },
+
     // חותמת העדכון של מסמך הקונפיג בענן — להשוואה מול תאריך קובץ גיבוי מלא.
     // מחזיר null בכל תקלה (אין חיבור/אין מסמך), והקורא נופל לנתוני הקובץ.
     async cloudConfigUpdatedAt() {
@@ -3615,19 +3654,5 @@ const FirebaseManager = {
             const d = (doc && doc.exists) ? doc.data() : null;
             return (d && d.updatedAt) || null;
         } catch (e) { return null; }
-    },
-
-    async restoreAllFromCloud() {
-        if (!await this._ensureReady()) throw new Error('FIREBASE_NOT_READY');
-        const result = { archive: 0, config: false, ai: false };
-        const items = await this._fetchArchiveItems();
-        if (items) {   // null = אין ארכיון בענן → לא דורסים מקומי
-            const ok = StorageManager.saveData(StorageManager.KEY_ARCHIVE, items);
-            result.archive = ok ? items.length : 0;
-        }
-        result.config = await this._loadConfigSilent();
-        result.ai     = await this._loadAIHistorySilent();
-        this._armSync();   // שוחזר מהענן — מעכשיו בטוח לדחוף מהמכשיר הזה
-        return result;
     }
 };

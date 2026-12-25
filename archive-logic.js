@@ -109,11 +109,6 @@ function _applyArchiveSubTab() {
     else if (sub === 'nutrition' && typeof _renderNutritionList === 'function') _renderNutritionList();
 }
 
-function toggleArchiveCalendar() {
-    switchArchiveView(state.archiveView === 'calendar' ? 'list' : 'calendar');
-    haptic('light');
-}
-
 // מחזיר עד `limit` ביצועים אחרונים של תרגיל בארכיון — מהחדש לישן
 // EXNAME-START — בלוק טהור, נבדק ב-test/exercise-name-match.test.js (אל תסיר את הסמנים)
 // שם תרגיל הוא מפתח ב-entry.details. שינוי אותיות ("Machine Chest Press" →
@@ -639,8 +634,6 @@ function _parseExOrderFromSummary(summary) {
 function buildArchiveDetailHTML(item) {
     const meta = state.workoutMeta[item.type];
     const typeColor = (meta && meta.color) ? meta.color : 'var(--type-free)';
-    const totalVol = getWorkoutVolume(item);
-    const totalVolStr = totalVol >= 1000 ? (totalVol / 1000).toFixed(1) + 't' : totalVol + 'kg';
 
     let html = `<div class="summary-overview-card">
         <div class="summary-overview-col">
@@ -679,7 +672,7 @@ function buildArchiveDetailHTML(item) {
     html += `<div id="arch-tab-coach" class="tab-content${defaultTab === 'coach' ? ' active' : ''}">${
         hasCoach ? `<div class="coach-summary-card">
             <div class="coach-card-header"><span class="coach-card-title">סיכום המאמן</span></div>
-            <div class="coach-card-body">${escapeHtml(item.aiSummary).replace(/\n/g, '<br>')}</div>
+            <div class="coach-card-body">${_renderMarkdown(item.aiSummary)}</div>
         </div>` : ''}</div>`;
     html += `<div id="arch-tab-metrics" class="tab-content${defaultTab === 'metrics' ? ' active' : ''}" data-ts="${item.timestamp}">${metricsHtml}</div>`;
     html += `<div id="arch-tab-log" class="tab-content${defaultTab === 'log' ? ' active' : ''}">`;
@@ -711,7 +704,7 @@ function buildArchiveDetailHTML(item) {
                 let setRows = '';
                 const _row = (entry, label, isDrop) => {
                     const rir = entry.rir !== undefined ? entry.rir : '—';
-                    const noteStr = entry.note ? ` | ${entry.note}` : '';
+                    const noteStr = entry.note ? ` | ${escapeHtml(entry.note)}` : '';
                     return `<div class="summary-set-row${isDrop ? ' summary-set-row--drop' : ''}">
                         <div class="summary-set-num">${label}</div>
                         <div class="summary-set-details">${_fmtW(entry)} x ${entry.r} (RIR ${rir}${noteStr})</div>
@@ -742,7 +735,7 @@ function buildArchiveDetailHTML(item) {
                     clusterHtml += `<div class="summary-cluster-round">סבב ${rn}</div>`;
                     byRound[rn].forEach((entry, i) => {
                         const rir = entry.rir !== undefined ? entry.rir : '—';
-                        const noteStr = entry.note ? ` | ${entry.note}` : '';
+                        const noteStr = entry.note ? ` | ${escapeHtml(entry.note)}` : '';
                         clusterHtml += `<div class="summary-set-row">
                             <div class="summary-set-num">${i + 1}</div>
                             <div class="summary-set-details">
@@ -793,7 +786,7 @@ function buildArchiveDetailHTML(item) {
             sets.forEach((setStr, i) => {
                 setRows += `<div class="summary-set-row">
                     <div class="summary-set-num">${i + 1}</div>
-                    <div class="summary-set-details">${setStr}</div>
+                    <div class="summary-set-details">${escapeHtml(setStr)}</div>
                 </div>`;
             });
             html += `<div class="summary-ex-card">
@@ -969,8 +962,6 @@ function _renderArchiveEditView() {
 function _buildArchiveEditHTML_withLog(item) {
     const meta = state.workoutMeta[item.type];
     const typeColor = (meta && meta.color) ? meta.color : 'var(--type-free)';
-    const totalVol = getWorkoutVolume(item);
-    const totalVolStr = totalVol >= 1000 ? (totalVol / 1000).toFixed(1) + 't' : totalVol + 'kg';
 
     let html = `<div class="summary-overview-card">
         <div class="summary-overview-col">
@@ -1016,7 +1007,7 @@ function _buildArchiveEditHTML_withLog(item) {
             const _editRow = (entry, label, isDrop) => {
                 const logIdx = nonSkipLog.indexOf(entry);
                 const rir = entry.rir !== undefined ? entry.rir : '—';
-                const noteStr = entry.note ? ` | ${entry.note}` : '';
+                const noteStr = entry.note ? ` | ${escapeHtml(entry.note)}` : '';
                 return `<div class="summary-set-row archive-edit-set${isDrop ? ' summary-set-row--drop' : ''}" onclick="openArchiveSetEditor(${logIdx})">
                     <div class="summary-set-num">${label}</div>
                     <div class="summary-set-details">${_fmtW(entry)} x ${entry.r} (RIR ${rir}${noteStr})</div>
@@ -1049,7 +1040,7 @@ function _buildArchiveEditHTML_withLog(item) {
                 byRound[rn].forEach((entry, i) => {
                     const logIdx = nonSkipLog.indexOf(entry);
                     const rir = entry.rir !== undefined ? entry.rir : '—';
-                    const noteStr = entry.note ? ` | ${entry.note}` : '';
+                    const noteStr = entry.note ? ` | ${escapeHtml(entry.note)}` : '';
                     clusterHtml += `<div class="summary-set-row archive-edit-set" onclick="openArchiveSetEditor(${logIdx})">
                         <div class="summary-set-num">${i + 1}</div>
                         <div class="summary-set-details">
@@ -1077,8 +1068,6 @@ function _buildArchiveEditHTML_withLog(item) {
 function _buildArchiveEditHTML_detailsOnly(item) {
     const meta = state.workoutMeta[item.type];
     const typeColor = (meta && meta.color) ? meta.color : 'var(--type-free)';
-    const totalVol = getWorkoutVolume(item);
-    const totalVolStr = totalVol >= 1000 ? (totalVol / 1000).toFixed(1) + 't' : totalVol + 'kg';
 
     let html = `<div class="summary-overview-card">
         <div class="summary-overview-col">
@@ -1259,66 +1248,45 @@ function saveArchiveSetEdit() {
 
 function deleteArchiveSet() {
     if (_archiveEditSetLogIdx >= 0 && _archiveEditItem.log) {
-        const nonSkipLog = _archiveEditItem.log.filter(l => !l.skip);
-        const entry = nonSkipLog[_archiveEditSetLogIdx];
-        if (entry) {
-            const realIdx = _archiveEditItem.log.indexOf(entry);
-            if (realIdx !== -1) _archiveEditItem.log.splice(realIdx, 1);
-        }
-        _recalcArchiveDetails();
-    } else if (_archiveEditSetExName) {
-        const exData = _archiveEditItem.details[_archiveEditSetExName];
-        if (exData && exData.sets) {
-            exData.sets.splice(_archiveEditSetExIdx, 1);
-            if (exData.sets.length === 0) {
-                delete _archiveEditItem.details[_archiveEditSetExName];
-                if (_archiveEditItem.exOrder) {
-                    _archiveEditItem.exOrder = _archiveEditItem.exOrder.filter(n => n !== _archiveEditSetExName);
-                }
-            } else {
-                _recalcExVolume(_archiveEditSetExName);
-            }
-        }
+        const entry = _archiveEditItem.log.filter(l => !l.skip)[_archiveEditSetLogIdx];
+        if (!entry) { _closeArchiveSetEdit(); return; }
+        _confirmSetDelete(_dropsOf(_archiveEditItem.log, entry).length, () => {
+            _removeSetWithDrops(_archiveEditItem.log, entry);
+            _recalcArchiveDetails();
+            _closeArchiveSetEdit();
+        });
+        return;
     }
+    // אימון ישן בלי log — הדרופים משורשרים לשורת הסט ונמחקים איתה
+    const exName = _archiveEditSetExName, setIdx = _archiveEditSetExIdx;
+    const exData = exName && _archiveEditItem.details[exName];
+    if (!exData || !exData.sets) { _closeArchiveSetEdit(); return; }
+    _confirmSetDelete(_archiveEditDropTail.split(DROP_ARROW).length - 1, () => {
+        exData.sets.splice(setIdx, 1);
+        if (exData.sets.length === 0) {
+            delete _archiveEditItem.details[exName];
+            if (_archiveEditItem.exOrder) {
+                _archiveEditItem.exOrder = _archiveEditItem.exOrder.filter(n => n !== exName);
+            }
+        } else {
+            _recalcExVolume(exName);
+        }
+        _closeArchiveSetEdit();
+    });
+}
 
+function _closeArchiveSetEdit() {
     _editFromArchive = false;
     document.getElementById('edit-set-modal').style.display = 'none';
     _renderArchiveEditView();
 }
 
-// חישוב מחדש של details ו-exOrder מתוך log
+// חישוב מחדש של details ו-exOrder מתוך log. הערת התרגיל אינה נגזרת מה-log, ולכן עוברת מהרשומה הקיימת
 function _recalcArchiveDetails() {
     const item = _archiveEditItem;
     if (!item.log) return;
-
-    const exOrder = [];
-    const details = {};
-
-    item.log.forEach(entry => {
-        if (entry.skip) return;
-        const key = entry.exName;
-        if (!details[key]) { details[key] = { sets: [], vol: 0 }; exOrder.push(key); }
-        // דרופ משורשר לשורת האב (זהה ל-_saveToArchive) — אחרת עריכת ארכיון
-        // הייתה מפצלת אותו לסט נפרד ומנפחת את ספירת הסטים
-        const line = _setLineText(entry, null, true);
-        if (entry.drop && details[key].sets.length) {
-            details[key].sets[details[key].sets.length - 1] += ` ${DROP_ARROW} ${line}`;
-        } else {
-            details[key].sets.push(line);
-        }
-    });
-
-    // חישוב volume
-    exOrder.forEach(exName => {
-        let exVol = 0;
-        details[exName].sets.forEach(setStr => {
-            exVol += _setStrVol(setStr) * (isUnilateral(exName) ? 2 : 1);
-        });
-        details[exName].vol = exVol;
-    });
-
-    item.details = details;
-    item.exOrder = exOrder;
+    const prev = item.details || {};
+    Object.assign(item, _archiveDetailsFromLog(item.log, ex => prev[ex] && prev[ex].note));
 }
 
 // חישוב מחדש של volume לתרגיל ספציפי (מצב details-only)
@@ -1333,15 +1301,19 @@ function _recalcExVolume(exName) {
     exData.vol = exVol;
 }
 
-// בניית summary מחדש
+// בניית summary מחדש אחרי עריכה — אותו בונה של סיום האימון (_archiveSummaryText ב-workout-core.js)
 function _rebuildArchiveSummary(item) {
-    // Freestyle מזוהה לפי type — שדה week הוא תמיד מספר/'deload' (הרשומה לא שומרת isFreestyle)
-    const weekLabel = item.week === 'deload' ? 'Deload' :
-                      (item.type === 'Freestyle' || item.week === 'Freestyle') ? 'Freestyle' :
-                      item.week ? `Week ${item.week}` : '';
+    if (isCardioEntry(item)) return _cardioSummaryText(item);
+
+    const _origSummary = item.summary || '';
+    const hasLog = !!(item.log && item.log.length);
+    // רשומה ישנה שיש בה רק טקסט — אין ממה לבנות. הטקסט נשאר, ורק שורת ההערה מתעדכנת
+    if (!hasLog && !Object.values(item.details || {}).some(d => d && d.sets && d.sets.length)) {
+        const kept = _origSummary.replace(/^הערה: .*\n\n?/m, '');
+        return item.note ? kept.replace(/\n\n|$/, m => `\n\nהערה: ${item.note}${m}`) : kept;
+    }
 
     // שימור תגיות (Main, TM: X) / (TM-derived: …) מהסיכום המקורי — למידע הזה אין שדה ברשומה
-    const _origSummary = item.summary || '';
     const _mainTagOf = (exName) => {
         const esc = String(exName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         // גם (TM-derived: 70% of X, TM: 115kg) — ה-TM של יום האימון חרוט רק בטקסט
@@ -1349,75 +1321,8 @@ function _rebuildArchiveSummary(item) {
         const m = _origSummary.match(new RegExp('^' + esc + '( \\((?:Main(?:, TM: [^)]*)?\\)|TM-derived: .*?\\)(?= \\((?:Vol: |צד אחד\\)))))', 'm'));
         return m ? m[1] : '';
     };
-
-    // שחזור תאריך מ-timestamp
-    const now = new Date(item.timestamp);
-    const dateStr = `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`;
-
-    const lines = [
-        'GYMPRO ELITE SUMMARY',
-        `${item.type}${weekLabel ? ' | ' + weekLabel : ''} | ${dateStr} | ${item.duration || 0}m`,
-        ''
-    ];
-    if (item.note) { lines.push(`הערה: ${item.note}`); lines.push(''); }
-
-    if (item.log && item.log.length > 0) {
-        // בניה מבוססת-סגמנטים
-        const segs = [];
-        item.log.filter(l => !l.skip).forEach(entry => {
-            const last = segs[segs.length - 1];
-            if (!entry.isCluster) {
-                if (last && last.type === 'normal' && last.exName === entry.exName) last.sets.push(entry);
-                else segs.push({ type: 'normal', exName: entry.exName, sets: [entry] });
-            } else {
-                if (last && last.type === 'cluster') last.sets.push(entry);
-                else segs.push({ type: 'cluster', sets: [entry] });
-            }
-        });
-
-        segs.forEach(seg => {
-            if (seg.type === 'normal') {
-                const exName = seg.exName;
-                const exVol = (item.details && item.details[exName]) ? item.details[exName].vol : 0;
-                const volStr = exVol >= 1000 ? (exVol / 1000).toFixed(1) + 't' : exVol + 'kg';
-                const uniTag = isUnilateral(exName) ? ' (צד אחד)' : '';
-                lines.push(`${exName}${_mainTagOf(exName)}${uniTag} (Vol: ${volStr}):`);
-                _groupSetsWithDrops(seg.sets).forEach(g => {
-                    lines.push(_setLineText(g.entry, g.drops, true));
-                });
-                lines.push('');
-            } else {
-                const byRound = {};
-                seg.sets.forEach(entry => {
-                    const rn = entry.round || 1;
-                    if (!byRound[rn]) byRound[rn] = [];
-                    byRound[rn].push(entry);
-                });
-                Object.keys(byRound).map(Number).sort((a, b) => a - b).forEach(rn => {
-                    lines.push(`Cluster סבב ${rn}:`);
-                    byRound[rn].forEach(entry => {
-                        const rir = entry.rir !== undefined ? entry.rir : '—';
-                        const noteStr = entry.note ? ` | Note: ${entry.note}` : '';
-                        lines.push(`  ${entry.exName}: ${_fmtW(entry)} x ${entry.r} (RIR ${rir})${noteStr}`);
-                    });
-                    lines.push('');
-                });
-            }
-        });
-    } else if (item.details) {
-        const exOrder = item.exOrder || Object.keys(item.details);
-        exOrder.forEach(exName => {
-            const exData = item.details[exName];
-            if (!exData || !exData.sets || exData.sets.length === 0) return;
-            const volStr = exData.vol >= 1000 ? (exData.vol / 1000).toFixed(1) + 't' : exData.vol + 'kg';
-            lines.push(`${exName} (Vol: ${volStr}):`);
-            if (exData.note) lines.push(`הערת תרגיל: ${exData.note}`);
-            exData.sets.forEach(s => lines.push(s));
-            lines.push('');
-        });
-    }
-
-    return lines.join('\n').trimEnd();
+    // באימון ישן בלי log "(צד אחד)" כתוב בשורות הסט עצמן ולא בכותרת
+    return _archiveSummaryText(item, ex => _mainTagOf(ex) + (hasLog && isUnilateral(ex) ? ' (צד אחד)' : ''));
 }
 
 // שמירת כל השינויים בארכיון
@@ -1620,7 +1525,7 @@ function _renderCalendarLegend(monthWorkouts, hasWeighs, hasNutris) {
         item.className = 'cal-legend-item';
         item.innerHTML = `
             <div class="cal-legend-dot" style="background:${color};box-shadow:0 0 8px ${color}"></div>
-            <span class="cal-legend-label">${label}</span>`;
+            <span class="cal-legend-label">${escapeHtml(label)}</span>`;
         legend.appendChild(item);
     });
 }
@@ -1641,7 +1546,7 @@ function openDayDrawer(workouts, day, monthName, extras) {
             const dotColor = (woMeta && woMeta.color) ? woMeta.color : 'var(--type-free)';
             html += `<div class="mini-workout-item" onclick='openArchiveFromDrawer(${wo.timestamp})'>
                 <div class="mini-dot" style="background:${dotColor}"></div>
-                <div style="flex-grow:1;"><div class="font-semi text-base">${wo.type}</div><div class="text-xs color-dim">${wo.duration} דק'</div></div>
+                <div style="flex-grow:1;"><div class="font-semi text-base">${escapeHtml(wo.type)}</div><div class="text-xs color-dim">${wo.duration} דק'</div></div>
                 <div class="chevron"></div>
             </div>`;
         });
@@ -1811,9 +1716,9 @@ function renderHeroMetricsGrid(archive) {
             <div class="bento-val font-headline italic-black" style="color:var(--text);">${total}</div>
         </div>
         <div class="bento-card glass-card m-0 bento-glow-orange" style="margin:0;">
-            <span class="material-symbols-outlined bento-icon-bg" style="color:var(--warning);">emoji_events</span>
-            <div class="bento-lbl" style="color:var(--warning);">שיא נפח</div>
-            <div class="bento-val font-headline italic-black" style="color:var(--warning);">${fmtVol(bestVol)}</div>
+            <span class="material-symbols-outlined bento-icon-bg" style="color:var(--warn-strong);">emoji_events</span>
+            <div class="bento-lbl" style="color:var(--warn-strong);">שיא נפח</div>
+            <div class="bento-val font-headline italic-black" style="color:var(--warn-strong);">${fmtVol(bestVol)}</div>
         </div>`;
 }
 
@@ -1828,6 +1733,10 @@ function renderVolumeBarChart(archive, n, muscleFilter) {
 
     const vols = data.map(a => getWorkoutVolumeFiltered(a, muscleFilter));
     const maxV = Math.max(...vols) || 1;
+    // יחידה אחת לכל התרשים, בכותרת המשנה: מעל כל עמודה (32px) היא נכתבה ב-4.7px, וטון וק"ג התערבבו
+    const tons = maxV >= 1000;
+    const unitEl = document.getElementById('vol-chart-unit');
+    if (unitEl) unitEl.textContent = tons ? 'טון לאימון' : 'ק"ג לאימון';
 
     el.innerHTML = `
         <div class="bar-grid-lines"><div></div><div></div><div></div><div></div></div>
@@ -1835,10 +1744,9 @@ function renderVolumeBarChart(archive, n, muscleFilter) {
             const pct = Math.max(10, (vols[i] / maxV * 95)).toFixed(1);
             const isPeak = vols[i] === maxV;
             const dt = (a.date || '').slice(0, 5);
-            const val = vols[i] >= 1000 ? (vols[i] / 1000).toFixed(1) : vols[i];
-            const unit = vols[i] >= 1000 ? 'טון' : 'ק"ג';
+            const val = tons && vols[i] ? (vols[i] / 1000).toFixed(1) : Math.round(vols[i]);
             return `<div class="bar-col-wrap">
-                <div class="bar-lbl-top">${val}<span class="inline-unit" style="margin:0;">${unit}</span></div>
+                <div class="bar-lbl-top">${val}</div>
                 <div class="bar${isPeak ? ' peak' : ''}" style="height:${pct}%;"></div>
                 <div class="bar-lbl-btm">${dt}</div>
             </div>`;
@@ -2172,7 +2080,7 @@ function renderDonutChart(archive, range) {
             <div class="legend-row">
                 <div class="legend-left">
                     <div class="legend-dot" style="background:${DC[i]}"></div>
-                    <span class="font-bold text-xs" style="opacity:0.8; text-transform:uppercase;">${name}</span>
+                    <span class="font-bold text-xs" style="opacity:0.8; text-transform:uppercase;">${escapeHtml(name)}</span>
                 </div>
                 <span class="font-headline italic-black" style="font-size:0.85rem;">${sets} <span style="font-size:0.55rem; opacity:0.5; font-family:'Inter'; font-weight:700; font-style:normal;">סטים</span></span>
             </div>`;
@@ -2667,13 +2575,15 @@ function _dominantMuscle(breakdown) {
 // breakdown — מילון של שריר→נפח (שמיש בעיקר במצב 'all' לקבוע צבע דומיננטי).
 function _aggregateDailyByMuscle(archive, weeks, muscleFilter) {
     const today = _startOfWeek(Date.now());
-    const startMs = today.getTime() - (weeks - 1) * 7 * 86400000;
+    // ימים בלוח השנה, לא כפולות של 24 שעות: בטווח שחוצה מעבר שעון נוצרה סטייה של שעה, ואימוני
+    // הקיץ הוצגו שבוע מוקדם מדי (והשבוע הראשון בטווח נעלם)
+    const day = i => new Date(today.getFullYear(), today.getMonth(), today.getDate() - (weeks - 1) * 7 + i);
+    const startMs = day(0).getTime();
     const grid = []; // grid[weekIdx][dayIdx] = {vol, sets, date, breakdown}
     for (let w = 0; w < weeks; w++) {
-        const weekStart = startMs + w * 7 * 86400000;
         const row = [];
         for (let d = 0; d < 7; d++) {
-            row.push({ vol: 0, sets: 0, date: new Date(weekStart + d * 86400000), breakdown: {} });
+            row.push({ vol: 0, sets: 0, date: day(w * 7 + d), breakdown: {} });
         }
         grid.push(row);
     }
@@ -2681,7 +2591,7 @@ function _aggregateDailyByMuscle(archive, weeks, muscleFilter) {
     archive.forEach(entry => {
         if (entry.timestamp < startMs) return;
         const wd = new Date(entry.timestamp);
-        const wkIdx = Math.floor((_startOfWeek(entry.timestamp).getTime() - startMs) / (7 * 86400000));
+        const wkIdx = Math.round((_startOfWeek(entry.timestamp).getTime() - startMs) / (7 * 86400000));
         if (wkIdx < 0 || wkIdx >= weeks) return;
         const dayIdx = wd.getDay();
         if (!entry.details) return;
@@ -3554,14 +3464,6 @@ function _homeTodayRenderBody() {
         kv('שינוי 30 יום', arrow + Math.abs(d30).toFixed(1) + ' ק"ג', deltaCls);
 }
 
-// ניווט מכרטיס בית → Composition עם תת-טאב נבחר מראש.
-// קביעת _blTab לפני switchMainTab מספיקה — renderBodyLog קורא ל-_applyTabVisibility
-// שמסנכרן את כפתורי ה-seg (setBodyTab היה גורם לרינדור כפול).
-function goToComposition(tab) {
-    _blTab = tab;
-    switchMainTab('bodylog');
-}
-
 // ⚠️ יתומה מ-v18.5 — תג ה-LIVE ירד מכרטיס הבית (הוחלף בכפתור "+"), ואין כרגע
 // שום נקודת כניסה שקוראת לפונקציה. נשמרה בכוונה: כשנפעיל מחדש את הקישור ל-MFP/Health,
 // צריך לחווט אותה מחדש (ראה PROJECT_KNOWLEDGE.md → חוב טכני).
@@ -3684,10 +3586,9 @@ function selectRangeWeeks(n, btn) {
 }
 
 function _getWeeksStartDate(n) {
-    var today = new Date();
-    var dayOfWeek = today.getDay();
-    var startOfCurrentWeek = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek);
-    return new Date(startOfCurrentWeek.getTime() - (n - 1) * 7 * 86400000);
+    var start = _startOfWeek(Date.now());
+    start.setDate(start.getDate() - (n - 1) * 7);
+    return start;
 }
 
 function _getRangeItems() {
@@ -3803,13 +3704,6 @@ function _downloadClaudeFile(items, scopeLabel, scopeSlug) {
     URL.revokeObjectURL(a.href);
     haptic('success');
     showAlert('נוצר קובץ JSON לקלוד · ' + workouts.length + ' אימונים' + (withCoach ? ' (כולל סיכומי מאמן)' : ' (ללא סיכומי מאמן)'));
-}
-
-// exportClaudeFile — ברירת המחדל: כל הלוג.
-function exportClaudeFile() {
-    var history = StorageManager.getArchive();
-    if (!history.length) { showAlert('אין אימונים בארכיון'); return; }
-    _downloadClaudeFile(history, 'כל הלוג', 'all');
 }
 
 // executeDownloadByRange — קובץ לקלוד לפי הטווח שנבחר במסך הטווח.

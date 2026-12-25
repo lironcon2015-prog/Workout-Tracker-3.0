@@ -50,7 +50,7 @@
 
 ### 3.3 חיפוש — מיזוג מקורות (קריטי לאיכות)
 `searchFoods(q)` = `Promise.allSettled([searchTzameret, searchOFF, searchUSDA])` → מיזוג + dedup. **כשל מקור לעולם לא שובר אחרים. AI אחרון.**
-- **שכבה מיידית (לפני רשת):** `BASIC_FOODS` (רשימה עברית מובנית ~80) + `FOOD_DB` cache — התאמת **טוקן + נרמול ניקוד** (`_fdTokenMatch`), לא substring נאיבי.
+- **שכבה מיידית (לפני רשת):** `BASIC_FOODS` (רשימה עברית מובנית ~80) + `FOOD_DB` cache — התאמת **טוקן + נרמול ניקוד** (`_fdScore`), לא substring נאיבי.
 - **OFF:** `https://search.openfoodfacts.org/search?q=&lang=he&fields=...` (CORS-first), fallback ל-`world.openfoodfacts.org/cgi/search.pl`. מוצרים ארוזים; כיסוי עברי חלש.
 - **צמ"ת (מקור עברי גנרי רשמי):** CKAN `https://data.gov.il/api/3/action/datastore_search?resource_id=c3cb0630-0650-46c1-a068-82d575c094b2&q=&limit=20`. שדות: `shmmitzrach`(שם), `food_energy`(kcal), `protein`, `total_fat`, `carbohydrates` — **per-100g**. רישיון ממשלתי פתוח. **בראש התוצאות.**
 - **USDA (אופציונלי, מפתח):** גנרי אנגלי; דורש מילון עברית→אנגלית. ערך מוגבל מול צמ"ת — נמוך בעדיפות.

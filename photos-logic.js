@@ -556,7 +556,7 @@ window.addEventListener('online', () => _ppKickUploads());
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') _ppKickUploads();
 });
-document.addEventListener('DOMContentLoaded', () => {
+onAppReady(() => {
     setTimeout(_ppKickUploads, 4000);
     _ppRenderReminder();   // ה-dot על הטאב צריך להופיע כבר בפתיחה, לא רק בכניסה לטאב
 });

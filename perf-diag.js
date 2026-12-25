@@ -186,6 +186,8 @@
             rows.sort((a, b) => b[1] - a[1]);
             // Safari: מכסת localStorage ≈ 5M תווים (UTF-16) לכל origin
             out.push(`סה"כ: ${kb(total)}KB (${rows.length} מפתחות) · ~${Math.round(total / (5 * 1024 * 1024) * 100)}% מתקרה משוערת של 5MB`);
+            const big = BigStore.KEYS.map(k => [k, (StorageManager.getRaw(k) || '').length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+            out.push(`אחסון גדול (${BigStore.state}${BigStore.lastErr ? ' · ' + BigStore.lastErr : ''}): ${big.map(([k, sz]) => `${k} ${kb(sz)}KB`).join(' · ') || 'ריק'}`);
             rows.slice(0, 15).forEach(([k, sz]) => out.push(`${kb(sz)}KB  ${k}`));
             const kg = keyGroupLines();
             if (kg.length) { out.push('קבוצות מפתחות:'); kg.forEach(x => out.push('  ' + x)); }
@@ -196,7 +198,7 @@
     function archiveLines() {
         const out = [];
         try {
-            const a = JSON.parse(localStorage.getItem('gympro_archive') || '[]');
+            const a = JSON.parse(StorageManager.getRaw('gympro_archive') || '[]');
             if (!Array.isArray(a)) return ['ארכיון: לא מערך'];
             let watch = 0, series = 0, pts = 0, seriesChars = 0;
             a.forEach(e => {
@@ -208,7 +210,7 @@
                     seriesChars += JSON.stringify(w.hrSeries).length;
                 }
             });
-            const t0 = now(); JSON.parse(localStorage.getItem('gympro_archive') || '[]'); const parseMs = now() - t0;
+            const t0 = now(); JSON.parse(StorageManager.getRaw('gympro_archive') || '[]'); const parseMs = now() - t0;
             out.push(`רשומות: ${a.length} · עם שעון: ${watch} · עם סדרת דופק: ${series} (${pts} נקודות, ${kb(seriesChars)}KB)`);
             out.push(`קריאה אחת של הארכיון (JSON.parse): ${parseMs.toFixed(1)}ms`);
         } catch (e) { out.push('ארכיון: שגיאה בקריאה — ' + (e && e.name || e)); }

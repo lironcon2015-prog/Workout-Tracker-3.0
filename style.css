@@ -8554,3 +8554,9 @@ body.cardio-paused .cl-ring { opacity: 0.45; }
     background: var(--surface-2); border-radius: var(--r-md); padding: 10px 12px;
     margin: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; max-height: 52vh;
 }
+
+/* מסך חסימה — הנתונים לא נקראו מהאחסון (BigStore._showBlocked) */
+#storage-blocked { position: fixed; inset: 0; z-index: 100000; background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem; text-align: center; }
+#storage-blocked h2 { font-size: 1.5rem; font-weight: 900; }
+#storage-blocked button { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 9999px; padding: 0.8rem 2rem; font: 700 1rem Heebo, sans-serif; }
+#storage-blocked .sb-why { font-size: 0.85rem; color: var(--text-dim); }

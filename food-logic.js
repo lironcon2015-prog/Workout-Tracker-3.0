@@ -551,7 +551,7 @@ async function _callGeminiFood(base64, mimeType) {
         'fiber = סיבים תזונתיים (dietary fiber) — רק אם מופיע מפורשות בתווית; אם לא מופיע החזר null ואל תנחש. ' +
         'ערך לא קריא = null. אל תוסיף טקסט.';
     const parts = [{ text: prompt }, { inlineData: { mimeType, data: base64 } }];
-    // תחבורה דרך השכבה המשותפת (workout-core) — thinking מותאם-מודל + מודל מועדף
+    // תחבורה דרך השכבה המשותפת (workout-core) — thinking מותאם-מודל + סדר מודלים
     return _geminiRequest({
         contents: [{ role: 'user', parts }],
         generationConfig: { temperature: 0.1, maxOutputTokens: 200, responseMimeType: 'application/json' }

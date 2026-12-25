@@ -3799,10 +3799,8 @@ function _buildRecommendationPrompt(exName) {
 
 // ─── שכבת תחבורה משותפת ל-Gemini (v17.12) ───────────────────────────────────
 // כל קריאות ה-API באפליקציה (צ'אט, one-shot, Vision, מזון, תוויות) חולקות את
-// אותם מנגנונים: סדר מודלים לפי "האחרון שהצליח", generationConfig מותאם-מודל,
+// אותם מנגנונים: סדר מודלים לפי הרשימה (מי שנכשל יורד לסוף לכמה דקות), generationConfig מותאם-מודל,
 // timeout לניסיון, ו-fallback בין מודלים. אין לשכפל לולאת fetch — להשתמש כאן.
-
-const GEMINI_PREF_MODEL_KEY = 'gympro_ai_pref_model';
 
 // _geminiGenConfig — הגדרות הבקשה לפי דור המודל. הזיהוי הוא של הדורות הישנים: השמות החדשים אינם בהכרח "gemini-3"
 // (gemini-helium, gemini-flash-latest), ועד v19.23.2 הם קיבלו את הפרמטר של 2.5.
@@ -3820,16 +3818,53 @@ function _geminiGenConfig(modelName, base) {
     return cfg;
 }
 
-// מודל מועדף — האחרון שהצליח נשמר ונבדק ראשון בקריאות הבאות.
-// בלי זה, מפתח שחוטף 404/429 במודל הראשון משלם סיבוב מבוזבז בכל קריאה (איטיות כרונית).
+// סדר הניסיונות הוא הסדר שברשימה. מודל שנכשל (עומס, מכסה, לא קיים, לא ענה בזמן) יורד לסוף הרשימה לכמה דקות
+// ואז חוזר למקומו. עד v19.23.3 "האחרון שענה" עבר לראש לתמיד, ועומס רגעי אחד במודל הראשון קיבע את מי שגיבה עליו.
+// נשמר באחסון ולא בזיכרון: כשמודל תקוע סוגרים את האפליקציה, ובפתיחה הבאה אסור להתחיל בו שוב.
+const GEMINI_REST_KEY = 'gympro_ai_model_rest';   // { שם מודל: שעת הכשל }
+const GEMINI_REST_MS = 5 * 60 * 1000;
+function _geminiResting() {
+    try {
+        const all = JSON.parse(localStorage.getItem(GEMINI_REST_KEY)) || {}, now = Date.now();
+        return Object.fromEntries(Object.entries(all).filter(([, t]) => t <= now && now - t < GEMINI_REST_MS));
+    } catch (e) { return {}; }
+}
+function _geminiSetRest(model, failed) {
+    try {
+        const rest = _geminiResting();
+        if (failed) rest[model] = Date.now(); else delete rest[model];
+        localStorage.setItem(GEMINI_REST_KEY, JSON.stringify(rest));
+    } catch (e) {}
+}
 function _geminiOrderedModels(config) {
-    const pref = localStorage.getItem(GEMINI_PREF_MODEL_KEY);
-    return (pref && config.models.includes(pref))
-        ? [pref, ...config.models.filter(m => m !== pref)]
-        : config.models;
+    const rest = _geminiResting();
+    return [...config.models.filter(m => !rest[m]), ...config.models.filter(m => rest[m])];
 }
 
-function _geminiMarkModelOk(m) { try { localStorage.setItem(GEMINI_PREF_MODEL_KEY, m); } catch (e) {} }
+// _geminiPost — בקשה אחת למודל אחד. הטיימר מכסה גם את קריאת גוף התשובה, לא רק את הכותרות.
+// כשיש עוד מודל לנסות מחכים שני שלישים מהזמן; האחרון מקבל את כולו, כדי שרשת איטית לא תפיל את כולם.
+async function _geminiPost(modelName, apiKey, body, timeoutMs, isLast) {
+    const waitMs = isLast ? timeoutMs : Math.round(timeoutMs * 2 / 3);
+    const start = Date.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), waitMs);
+    try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: ctrl.signal
+        });
+        if (response.ok) _geminiSetRest(modelName, false);
+        else if ([404, 429, 503].includes(response.status)) _geminiSetRest(modelName, true);
+        const data = await response.json().catch(e => { if (response.ok) throw e; return {}; });
+        return { ok: response.ok, status: response.status, data };
+    } catch (e) {
+        // חריגה גדולה מהזמן פירושה שהטלפון ישן באמצע — זה לא כשל של המודל
+        if (e && e.name === 'AbortError' && Date.now() - start < waitMs + 5000) _geminiSetRest(modelName, true);
+        throw e;
+    } finally { clearTimeout(timer); }
+}
 
 // ── אבחון קריאות AI (הגדרות ← אבחון סוכן AI) ────────────────────────────
 // כל קריאה ל-Gemini נרשמת **לפני** שהיא יוצאת לרשת ומתעדכנת בכל ניסיון מודל — כך גם ריצה
@@ -3950,33 +3985,22 @@ async function _geminiRequestCore(payload, opts, run) {
     const timeoutMs = opts.timeoutMs || 30000;
     const fallbackStatuses = opts.fallbackStatuses || [400, 404, 429, 503];
     let lastErr = '';
-    for (const modelName of _geminiOrderedModels(config)) {
+    const models = _geminiOrderedModels(config);
+    for (const modelName of models) {
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${config.apiKey}`;
             const body = {
                 contents: payload.contents,
                 generationConfig: _geminiGenConfig(modelName, payload.generationConfig)
             };
             if (payload.systemInstruction) body.system_instruction = payload.systemInstruction;
             var _t0 = _aiDiagTry(run, modelName);
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-            let response;
-            try {
-                response = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                    signal: ctrl.signal
-                });
-            } finally { clearTimeout(timer); }
+            const response = await _geminiPost(modelName, config.apiKey, body, timeoutMs, modelName === models[models.length - 1]);
+            const data = response.data;
             if (!response.ok) {
                 _aiDiagAttempt(run, modelName, 'HTTP ' + response.status, _t0);
                 if (fallbackStatuses.includes(response.status)) { lastErr = `${modelName}: ${response.status}`; continue; }
-                const errData = await response.json().catch(() => ({}));
-                throw new Error(`API_ERROR_${response.status}: ${errData.error?.message || ''}`);
+                throw new Error(`API_ERROR_${response.status}: ${data.error?.message || ''}`);
             }
-            const data = await response.json();
             const candidate = data.candidates?.[0];
             const parts = candidate?.content?.parts || [];
             const text = parts.filter(p => !p.thought).map(p => p.text || '').join('');
@@ -3985,11 +4009,9 @@ async function _geminiRequestCore(payload, opts, run) {
                 try { parsed = JSON.parse(text); }
                 catch (e) { _aiDiagAttempt(run, modelName, 'JSON שבור', _t0); lastErr = `${modelName}: bad JSON`; continue; }   // מודל החזיר JSON שבור — נסה הבא
                 _aiDiagAttempt(run, modelName, 'הצליח', _t0);
-                _geminiMarkModelOk(modelName);
                 return parsed;
             }
             _aiDiagAttempt(run, modelName, 'הצליח', _t0);
-            _geminiMarkModelOk(modelName);
             return { text, parts, finishReason: candidate?.finishReason || '', model: modelName };
         } catch (e) {
             const net = _aiNetFail(e);
@@ -4107,7 +4129,6 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
     if (!config.apiKey) throw new Error('API_KEY_MISSING');
 
     const models = _geminiOrderedModels(config);
-    const _markOk = _geminiMarkModelOk;
     // ב5: temperature ניתן לשליטה פר-קריאה (סיכום/Refine מבקשים 0.35 לצמצום הזיה);
     // ברירת מחדל 0.7 נשמרת לזיכרון המאמן ולפיצ'ר ה-AI בארכיון שמשתמשים באותה פונקציה.
     const _freeTemp = (opts.temperature != null) ? opts.temperature : 0.7;
@@ -4124,7 +4145,6 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
     modelLoop:
     for (const modelName of models) {
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${config.apiKey}`;
             // שיחה רב-תורית — מתחילה מה-prompt, וגדלה עם כל סבב המשך
             const contents = [{ role: 'user', parts: [{ text: prompt }] }];
             const generationConfig = _genConfigFor(modelName);
@@ -4132,39 +4152,26 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
 
             var _t0 = _aiDiagTry(run, modelName);
             for (let round = 0; round <= MAX_CONT_ROUNDS; round++) {
-                const ctrl = new AbortController();
-                const timer = setTimeout(() => ctrl.abort(), ATTEMPT_TIMEOUT_MS);
-                let response;
-                try {
-                    response = await fetch(url, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ contents, generationConfig }),
-                        signal: ctrl.signal
-                    });
-                } finally {
-                    clearTimeout(timer);
-                }
+                const response = await _geminiPost(modelName, config.apiKey, { contents, generationConfig }, ATTEMPT_TIMEOUT_MS, modelName === models[models.length - 1]);
+                const data = response.data;
                 if (!response.ok) {
                     _aiDiagAttempt(run, modelName, 'HTTP ' + response.status, _t0);
                     if (response.status === 429 || response.status === 503 || response.status === 404) {
                         lastErr = `${modelName}: ${response.status}`;
                         continue modelLoop; // עבור למודל הבא
                     }
-                    const errData = await response.json().catch(() => ({}));
-                    throw new Error(`API_ERROR_${response.status}: ${errData.error?.message || ''}`);
+                    throw new Error(`API_ERROR_${response.status}: ${data.error?.message || ''}`);
                 }
-                const data = await response.json();
                 const candidate = data.candidates?.[0];
                 const parts = candidate?.content?.parts || [];
-                if (!opts.freeText) { _aiDiagAttempt(run, modelName, 'הצליח', _t0); _markOk(modelName); return parts.find(p => !p.thought)?.text || ''; }
+                if (!opts.freeText) { _aiDiagAttempt(run, modelName, 'הצליח', _t0); return parts.find(p => !p.thought)?.text || ''; }
 
                 // freeText — איחוד כל ה-parts (תשובה ארוכה עלולה להתפצל)
                 const chunk = parts.filter(p => !p.thought).map(p => p.text || '').join('');
                 fullText += chunk;
 
                 // אם המודל סיים מרצונו (STOP) או שאין עוד מה לחתוך — מחזירים
-                if (candidate?.finishReason !== 'MAX_TOKENS' || !chunk) { _aiDiagAttempt(run, modelName, round ? `הצליח (${round + 1} סבבים)` : 'הצליח', _t0); _markOk(modelName); return fullText.trim(); }
+                if (candidate?.finishReason !== 'MAX_TOKENS' || !chunk) { _aiDiagAttempt(run, modelName, round ? `הצליח (${round + 1} סבבים)` : 'הצליח', _t0); return fullText.trim(); }
 
                 // נחתך באמצע — מבקשים המשך מהנקודה שבה עצר, בלי לחזור על מה שנכתב.
                 // דוחפים את ה-parts המקוריים (כולל thoughtSignature) — Gemini 3 דורש זאת ב-multi-turn.
@@ -4172,7 +4179,6 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
                 contents.push({ role: 'user', parts: [{ text: 'המשך בדיוק מהמקום שבו עצרת, ללא חזרה על מה שכבר נכתב וללא הקדמה.' }] });
             }
             _aiDiagAttempt(run, modelName, 'הצליח (נחתך אחרי סבבי המשך)', _t0);
-            _markOk(modelName);
             return fullText.trim();
         } catch(e) {
             // AbortError (timeout) או שגיאת רשת — מנסים את המודל הבא
@@ -7801,7 +7807,7 @@ async function callGeminiAPI(userMessage) {
         ? '\n\n# הנחיית אורך לשיחה זו\nספק תשובה מלאה, מעמיקה ומובנית — כסה את כל ההיבטים הרלוונטיים.'
         : '\n\n# הנחיית אורך לשיחה זו\nענה בקצרה ולעניין — שורות ספורות בלבד, ללא הרחבות מיותרות.';
 
-    // תחבורה דרך השכבה המשותפת — thinking מותאם-מודל, מודל מועדף, timeout.
+    // תחבורה דרך השכבה המשותפת — thinking מותאם-מודל, סדר מודלים, timeout.
     // 404/429/503 בלבד כ-fallback (כמו קודם): שגיאת 400 בצ'אט מוצגת למשתמש עם הפירוט.
     const { text, finishReason } = await _geminiRequest({
         systemInstruction: { parts: [{ text: buildSystemPrompt({ slim: !deep }) + depthDirective }] },
@@ -8834,6 +8840,7 @@ function saveAISettings() {
     const modelsInput = document.getElementById('ai-models-input');
     if (!keyInput || !modelsInput) return;
     StorageManager.saveAIConfig(keyInput.value.trim(), modelsInput.value);
+    try { localStorage.removeItem(GEMINI_REST_KEY); } catch (e) {}   // מפתח או רשימה חדשים — מתחילים מהמודל הראשון
     updateAIStatus();
     showAlert('הגדרות AI נשמרו!');
 }

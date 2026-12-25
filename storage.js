@@ -1458,16 +1458,19 @@ const StorageManager = {
     // ── AI Coach ─────────────────────────────────────────────────────────
 
     // AIMODELS-START
-    // דגם עיקרי, קודמו, דגם מהיר, ולבסוף הכינוי של גוגל לדגם ה-Flash האחרון — הוא ממשיך לעבוד גם אחרי שהשמות
+    // קודם הדגם המהיר: ביומן האבחון האמיתי הוא ענה ברוב הקריאות תוך 1–8 שניות, והגדולים נפלו על עומס וזמן.
+    // אחריו הדגמים החזקים כגיבוי, ולבסוף הכינוי של גוגל לדגם ה-Flash האחרון — הוא ממשיך לעבוד גם אחרי שהשמות
     // שלפניו ייסגרו. מועדי הסגירה: aistudio.google.com/docs/deprecations (נבדק 25.12.2026).
-    AI_MODELS: ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'],
+    AI_MODELS: ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-flash-latest'],
 
     // ברירות המחדל של הגרסאות הקודמות. שדה המודלים בהגדרות מתמלא מעצמו, ולכן "שמור הגדרות" שמר גם אותן והן קפאו
     // במכשיר. רשימה ששווה לאחת מהן אינה בחירה של המשתמש. מחליפים את AI_MODELS? הקודמת עוברת לכאן.
     AI_MODELS_PAST: [
         ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
         ['gemini-3.1-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-        ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+        ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+        ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'],
+        ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash', 'gemini-3.8-flash']   // הומלצה להדבקה לפני v19.23.4
     ],
 
     // _ownAiModels — הרשימה שהמשתמש הקליד בעצמו, או [] כשהשדה ריק או מכיל ברירת מחדל

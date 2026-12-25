@@ -1485,7 +1485,7 @@ async function _callGeminiVision(base64, mimeType) {
     const prompt = 'אתה קורא תצוגה של משקל חכם מתוך תמונה. החזר JSON בלבד: {"weight": number|null, "bodyFat": number|null}. ' +
         'weight = משקל גוף בק"ג (מספר עשרוני). bodyFat = אחוז שומן (מספר, ללא סימן %). אם ערך לא קריא או לא קיים בתמונה — החזר null עבורו. אל תכלול טקסט נוסף.';
     const parts = [{ text: prompt }, { inlineData: { mimeType, data: base64 } }];
-    // תחבורה דרך השכבה המשותפת (workout-core) — thinking מותאם-מודל + מודל מועדף
+    // תחבורה דרך השכבה המשותפת (workout-core) — thinking מותאם-מודל + סדר מודלים
     const parsed = await _geminiRequest({
         contents: [{ role: 'user', parts }],
         generationConfig: { temperature: 0.1, maxOutputTokens: 120, responseMimeType: 'application/json' }

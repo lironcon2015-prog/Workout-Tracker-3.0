@@ -13,11 +13,11 @@ const MODELS = ['a', 'b', 'c'];
 async function call(fnName, args, reply) {
     const G = { tried: [], reply };
     const M = new Function('G', `const StorageManager = { getAIConfig: () => ({ apiKey: 'k' }) };
-        const _geminiOrderedModels = () => ${JSON.stringify(MODELS)}, _geminiGenConfig = () => ({}), _geminiMarkModelOk = () => {};
+        const _geminiOrderedModels = () => ${JSON.stringify(MODELS)}, _geminiGenConfig = () => ({}), _geminiSetRest = () => {};
         const _aiDiagTry = () => 0, _aiDiagAttempt = () => {};
         const setTimeout = () => 0, clearTimeout = () => {};
         const fetch = async url => { const m = /models\\/(\\w+):/.exec(url)[1]; G.tried.push(m); return G.reply(m); };
-        ${fns(read('workout-core.js'), ['_aiNetFail', '_geminiRequestCore', '_callGeminiOneShotCore'])}
+        ${fns(read('workout-core.js'), ['_aiNetFail', '_geminiPost', '_geminiRequestCore', '_callGeminiOneShotCore'])}
         return { _geminiRequestCore, _callGeminiOneShotCore };`)(G);
     try { return { tried: G.tried, value: await M[fnName](...args) }; }
     catch (e) { return { tried: G.tried, error: e.message, details: e._details || '' }; }

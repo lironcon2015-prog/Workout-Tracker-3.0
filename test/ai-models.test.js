@@ -32,10 +32,11 @@ ok(DEFAULT[DEFAULT.length - 1] === 'gemini-flash-latest', 'האחרון הוא �
 const PAST = {
     'אפריל 2026': 'gemini-2.5-flash,gemini-2.5-flash-lite',
     'מאי 2026': 'gemini-3.1-flash,gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite',
-    'v19.23.2': 'gemini-3-flash-preview,gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite'
+    'v19.23.2': 'gemini-3-flash-preview,gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite',
+    'v19.23.3': 'gemini-helium,gemini-3.8-flash,gemini-3.5-flash-lite,gemini-flash-latest'
 };
 for (const [when, list] of Object.entries(PAST)) {
-    ok(!device(list).models().some(m => RETIRING.includes(m)), `ברירת המחדל של ${when} ששמורה במכשיר — מתחלפת בנוכחית`, device(list).models());
+    ok(device(list).models().join() === DEFAULT.join(), `ברירת המחדל של ${when} ששמורה במכשיר — מתחלפת בנוכחית`, device(list).models());
 }
 ok(device('').models().join() === DEFAULT.join(), 'שדה ריק — ברירת המחדל');
 ok(device('my-model, gemini-2.5-flash').models().join() === 'my-model,gemini-2.5-flash', 'רשימה שהמשתמש הקליד — נשארת כמו שהיא', device('my-model, gemini-2.5-flash').models());
@@ -60,11 +61,11 @@ async function sent(model, which, arg) {
     let body;
     const room = (/const GEMINI_THINK_ROOM = \d+;/.exec(core) || [''])[0];
     const M = new Function('capture', `const StorageManager = { getAIConfig: () => ({ apiKey: 'k' }) };
-        const _geminiOrderedModels = () => [${JSON.stringify(model)}], _geminiMarkModelOk = () => {}, _aiDiagTry = () => 0, _aiDiagAttempt = () => {};
+        const _geminiOrderedModels = () => [${JSON.stringify(model)}], _geminiSetRest = () => {}, _aiDiagTry = () => 0, _aiDiagAttempt = () => {};
         const setTimeout = () => 0, clearTimeout = () => {};
         const fetch = async (u, o) => { capture(JSON.parse(o.body)); return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] }) }; };
         ${room}
-        ${['_aiNetFail', '_geminiThinkingConfig', '_geminiGenConfig', '_geminiRequestCore', '_callGeminiOneShotCore'].map(n => fn(core, n)).join('\n')}
+        ${['_aiNetFail', '_geminiThinkingConfig', '_geminiGenConfig', '_geminiPost', '_geminiRequestCore', '_callGeminiOneShotCore'].map(n => fn(core, n)).join('\n')}
         return { _geminiRequestCore, _callGeminiOneShotCore };`)(b => { body = b; });
     await (which === 'request' ? M._geminiRequestCore({ contents: [], generationConfig: arg }, {}, null) : M._callGeminiOneShotCore('?', arg, null));
     return body.generationConfig;

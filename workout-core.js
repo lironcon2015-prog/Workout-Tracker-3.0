@@ -2751,12 +2751,14 @@ function showConfirmScreen(forceExName = null) {
         historyContainer.innerHTML = listHtml;
 
         document.querySelector('.secondary-buttons-grid').style.display = 'none';
+        document.getElementById('btn-skip-cluster').style.display = 'block';
         navigate('ui-confirm');
         StorageManager.saveSessionState();
         return;
     }
 
     document.querySelector('.secondary-buttons-grid').style.display = 'grid';
+    document.getElementById('btn-skip-cluster').style.display = 'none';
 
     let exName = forceExName;
     let currentPlanItem = null;
@@ -4864,6 +4866,17 @@ function skipCurrentExercise() {
         } else {
             finishCurrentExercise();
         }
+    });
+}
+
+// skipCluster — דילוג על סבב שלם ממסך המבוא: כל תרגיליו נרשמים כמדולגים
+function skipCluster() {
+    showConfirm("לדלג על כל הסבב ולעבור לתרגיל הבא?", () => {
+        if (!state.clusterMode || !state.activeCluster) return;
+        state.activeCluster.exercises.forEach(ex => {
+            state.log.push({ skip: true, exName: ex.name, isCluster: true, round: state.clusterRound });
+        });
+        finishCluster();
     });
 }
 

@@ -4,7 +4,11 @@
 
 ---
 
-## גרסה נוכחית: 19.23.1
+## גרסה נוכחית: 19.23.2
+
+### v19.23.2 — דילוג על סבב ממסך המבוא
+`skipCluster()` + `#btn-skip-cluster` ב-ui-confirm. לא לחשוף שם את "דלג" הרגיל: במסך המבוא `currentEx` ריק
+ו-`confirmExercise` מתחיל את הסבב גם עם `false`.
 
 ### v19.23.1 — Firebase בנייטיב
 עם `authDomain` בקונפיג, Auth (compat) מאתחל בעלייה את מנגנון ה-redirect: iframe מ-authDomain + gapi. ב-WKWebView

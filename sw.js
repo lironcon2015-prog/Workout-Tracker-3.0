@@ -1,10 +1,10 @@
 /**
  * GymPro Elite — Service Worker
- * Version: 19.23.2
+ * Version: 19.23.3
  * העלה את CACHE_VERSION בכל עדכון קוד כדי לרענן את ה-cache של המשתמשים.
  */
 
-const CACHE_VERSION = 'gympro-v19.23.2';
+const CACHE_VERSION = 'gympro-v19.23.3';
 const IMG_CACHE = 'gympro-images-v2';
 
 const FILES_TO_CACHE = [
@@ -86,13 +86,16 @@ self.addEventListener('fetch', event => {
 
     // תמונות חיצוניות (LH3 של תרגילים, Unsplash של מסך הבית/סיום/בורר רקעים) —
     // cache-first, נשמר לאחר ה-fetch הראשון. בלי זה מסך הבית עומד ריק ב-offline.
+    // <img> מבקש בלי CORS, והתשובה "אטומה": סטטוס 0, ok=false. עד v19.23.2 נבדק רק ok, ולכן שום תמונה לא
+    // נשמרה. עכשיו מבקשים עם CORS — רואים סטטוס אמיתי ושומרים רק תמונה תקינה; משרת שלא מאפשר CORS נשמרת
+    // התשובה האטומה.
     if (url.includes('lh3.googleusercontent.com') || url.includes('images.unsplash.com')) {
         event.respondWith(
             caches.open(IMG_CACHE).then(cache =>
-                cache.match(event.request).then(cached => {
+                cache.match(url, { ignoreVary: true }).then(cached => {
                     if (cached) return cached;
-                    return fetch(event.request).then(response => {
-                        if (response.ok) cache.put(event.request, response.clone());
+                    return fetch(url, { mode: 'cors', credentials: 'omit' }).catch(() => fetch(event.request)).then(response => {
+                        if (response.ok || response.type === 'opaque') event.waitUntil(cache.put(url, response.clone()).catch(() => {}));
                         return response;
                     });
                 })

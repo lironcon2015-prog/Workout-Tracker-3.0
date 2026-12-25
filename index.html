@@ -524,7 +524,7 @@
             <!-- WEEK / HOME SCREEN -->
             <div id="ui-week" class="screen active">
                 <div class="home-bg-hero">
-                    <img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?q=80&w=1470&auto=format&fit=crop" alt="Dark Gym">
+                    <img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?q=80&w=1470&auto=format&fit=crop" alt="" onerror="this.style.display='none'">
                 </div>
                 <div class="hero-analytics-card" id="hero-card">
                     <div class="hero-watermark">GYMPRO</div>
@@ -923,7 +923,7 @@
                             </div>
                             <div class="stg-ai-field">
                                 <label class="stg-ai-label">MODELS</label>
-                                <input type="text" id="ai-models-input" class="stg-ai-input" placeholder="gemini-3-flash-preview, gemini-3.1-flash-lite, gemini-2.5-flash, gemini-2.5-flash-lite">
+                                <input type="text" id="ai-models-input" class="stg-ai-input" placeholder="gemini-helium, gemini-3.8-flash, gemini-3.5-flash-lite, gemini-flash-latest">
                             </div>
                             <div class="bridge-btn-row">
                                 <button class="bridge-btn bridge-btn--save" onclick="saveAISettings()">שמור הגדרות</button>
@@ -1436,7 +1436,7 @@
 
             <div id="ui-confirm" class="screen">
                 <div class="confirm-bg-hero" aria-hidden="true">
-                    <img loading="lazy" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAGa9NKVSOWKyzuyTrcOIrBAhQMAXYoUT5GNgrE7ToFb8XH9xljYeKmzElTEZ5MFsRx6CegBWuPcmY3zlP_Vi4rr7wAmrSSrXaXfMq6ncbCbg0cmbpXq183V6xLY6TA4WJ6MhmgqtV3RAE_IxWjAOZChrVvfhp-HGDcKgfpNzLuEI2T3oxOKzsvpByL4h4kjEKEPkE2OnLn1CERdSvBXWbsQZA2qJ80IeOpGLyOiaZ3DQBxIITzfQECAYviy3ELAcjVxEvyhiepwD8=w800" alt="">
+                    <img loading="lazy" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAGa9NKVSOWKyzuyTrcOIrBAhQMAXYoUT5GNgrE7ToFb8XH9xljYeKmzElTEZ5MFsRx6CegBWuPcmY3zlP_Vi4rr7wAmrSSrXaXfMq6ncbCbg0cmbpXq183V6xLY6TA4WJ6MhmgqtV3RAE_IxWjAOZChrVvfhp-HGDcKgfpNzLuEI2T3oxOKzsvpByL4h4kjEKEPkE2OnLn1CERdSvBXWbsQZA2qJ80IeOpGLyOiaZ3DQBxIITzfQECAYviy3ELAcjVxEvyhiepwD8=w800" alt="" onerror="this.style.display='none'">
                 </div>
                 <!-- v19.20.1: מסך ביניים — הצעה B (יעד היום בכרטיס, התחל כפעולה ראשית, היסטוריה כשבבים) -->
                 <div class="confirm-fixed-top cf-b">
@@ -1582,7 +1582,7 @@
 
             <div id="ui-summary" class="screen">
                 <div class="summary-hero-bg">
-                    <img src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?q=80&w=1000&auto=format&fit=crop" alt="Gym Exit">
+                    <img src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?q=80&w=1000&auto=format&fit=crop" alt="" onerror="this.style.display='none'">
                 </div>
                 <div class="summary-content" id="summary-content-area">
                     <!-- ירונדר דינמית דרך JS -->
@@ -1748,7 +1748,7 @@
                         <div class="card-header">
                             <div>
                                 <h3 class="card-title font-headline italic-black">נפח לאורך זמן</h3>
-                                <p class="text-[10px] font-bold color-dim mt-xs uppercase tracking-wide" style="font-size:0.65rem; margin:4px 0 0;">מגמת עומס אימונים</p>
+                                <p class="text-[10px] font-bold color-dim mt-xs uppercase tracking-wide" style="font-size:0.65rem; margin:4px 0 0;">מגמת עומס אימונים · <span id="vol-chart-unit">טון לאימון</span></p>
                             </div>
                             <div class="mini-toggle" id="vol-chips">
                                 <button class="active" onclick="setVolRange(4,this)">4</button>
@@ -3025,6 +3025,11 @@
 
     <!-- סקריפטי האפליקציה הועברו ל-<head> עם defer (טעינה מוקדמת ומקבילית). -->
     <div id="cloud-toast" class="cloud-toast"></div>
+    <div id="storage-banner" class="cloud-sync-banner">
+        <span class="csb-text">האחסון במכשיר כמעט מלא. כשהוא יתמלא, אימון חדש לא יישמר.</span>
+        <button class="csb-action" onclick="showStorageDetails()">מה תופס מקום</button>
+        <button class="csb-close" onclick="dismissStorageBanner()" aria-label="סגור">&times;</button>
+    </div>
     <div id="cloud-sync-banner" class="cloud-sync-banner">
         <span class="csb-icon material-symbols-outlined">cloud_off</span>
         <span class="csb-text">הגיבוי האחרון לענן נכשל. הנתונים נשמרו במכשיר אך לא בענן.</span>

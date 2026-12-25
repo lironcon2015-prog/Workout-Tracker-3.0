@@ -83,6 +83,7 @@ function runBusy(btn, busyLabel, fn, ...args) {
 // v17.15: מכסה את כל ארבעת מסלולי הסנכרון + אזהרת גודל מקדימה (התקרבות ל-1MB/doc).
 async function maybeShowCloudSyncBanner() {
     if (typeof FirebaseManager === 'undefined' || !FirebaseManager.isConfigured()) return;
+    if (FirebaseManager._isSyncHeld()) { _showSyncHeldBanner(); return; }
     // v19.7.3: ניסיון חוזר *לפני* ההצגה — באנר מוצג רק אם הכשל שרד גם עכשיו.
     // קודם הוא הופיע על סמך כשל ישן (לפעמים מלפני ימים) שכבר לא רלוונטי.
     if (typeof FirebaseManager.pendingSyncStores === 'function' && FirebaseManager.pendingSyncStores().length) {
@@ -115,6 +116,17 @@ async function maybeShowCloudSyncBanner() {
             txt.textContent = `${head} — הגיבוי ימשיך לעבוד. פירוט מה תופס מקום: הגדרות ← סנכרון ענן.`;
         }
     }
+    banner.classList.add('show');
+}
+
+// הסנכרון מושהה (שחזור שלא הושלם) — אותו באנר, אבל הפעולה הנכונה היא שחזור ולא גיבוי
+function _showSyncHeldBanner() {
+    const banner = document.getElementById('cloud-sync-banner');
+    if (!banner) return;
+    banner.querySelector('.csb-text').textContent = FirebaseManager.SYNC_HELD_TEXT;
+    const btn = banner.querySelector('.csb-action');
+    btn.textContent = 'שחזר';
+    btn.onclick = () => runBusy(btn, 'משחזר…', restoreAllFromCloud);
     banner.classList.add('show');
 }
 
@@ -191,6 +203,24 @@ function _saveConfigToCloudResilient(label) {
             }, 20000);
         })
         .catch(() => {});
+}
+
+// maybeShowStorageBanner — האחסון במכשיר כמעט מלא. מוצג לפני באנר הענן: כשהמקום נגמר, אימון חדש
+// לא נשמר. מחזיר true כשהוצג; בסגירה מגיע תורו של באנר הענן.
+function maybeShowStorageBanner() {
+    const banner = document.getElementById('storage-banner');
+    if (!banner || !StorageManager.isStorageLow()) return false;
+    banner.classList.add('show');
+    return true;
+}
+function dismissStorageBanner() {
+    const banner = document.getElementById('storage-banner');
+    if (banner) banner.classList.remove('show');
+    maybeShowCloudSyncBanner();
+}
+function showStorageDetails() {
+    const top = StorageManager.storageShares().filter(x => x.pct >= 3).slice(0, 5).map(x => `${x.label} ${x.pct}%`);
+    showAlert(`מה תופס את האחסון של האפליקציה:\n${top.join('\n')}\n\n${StorageManager.FREE_SPACE_HOW}`);
 }
 
 function dismissCloudSyncBanner() {
@@ -306,9 +336,9 @@ function buildExCardInner(name, muscles) {
     const tagHTML = badge ? `<span class="ex-card-tag">${badge}</span>` : '';
     return `
         <div class="ex-card-body">
-            <div class="ex-card-icon"><span class="ex-card-initials">${initials}</span></div>
+            <div class="ex-card-icon"><span class="ex-card-initials">${escapeHtml(initials)}</span></div>
             <div class="ex-card-info">
-                <div class="ex-card-name">${name}</div>
+                <div class="ex-card-name">${escapeHtml(name)}</div>
                 ${tagHTML}
             </div>
         </div>
@@ -459,6 +489,7 @@ document.addEventListener('visibilitychange', () => {
 
 document.addEventListener('DOMContentLoaded', () => {
     StorageManager.initDB();
+    _checkNewDay();   // רושם את היום — ההחלפה הבאה תזוהה מולו
     // התוכניות/התרגילים לא נקראו — לא נדרסו. טעינה מחדש פותרת לרוב כשל קריאה רגעי.
     if (StorageManager._dbSuspect) {
         setTimeout(() => showConfirm(StorageManager.dbSuspectReason() +
@@ -467,7 +498,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // הגנת סנכרון: מזיינים העלאות לענן רק אם המכשיר כבר מכיל דאטה (מקור-אמת).
     // מצב ריק (אחרי התקנה מחדש) נשאר חסום עד שחזור — מונע דריסת הגיבוי בענן.
-    try { if (typeof FirebaseManager !== 'undefined') FirebaseManager.armSyncOnBoot(); } catch (e) {}
+    let syncState = null;   // הבדיקה מול הענן; באנר הסנכרון ממתין לה
+    try { if (typeof FirebaseManager !== 'undefined') syncState = FirebaseManager.armSyncOnBoot(); } catch (e) {}
     // החלת ערכת הצבעים השמורה (גיבוי לסקריפט ה-head) + סנכרון השבבים
     if (typeof initColorTheme === 'function') initColorTheme();
     // שחזור העדפת הצלילים (ברירת מחדל: כבוי) + סנכרון אייקון הכפתור
@@ -498,7 +530,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof applyHomeSectionPref === 'function') applyHomeSectionPref();
     // השהיה קצרה: הבאנר מציג מסקנה *אחרי* ניסיון חוזר, והרשת בקר-סטארט
     // (במיוחד סלולר) לא תמיד זמינה בשנייה הראשונה — הצגה מיידית ייצרה אזעקת שווא.
-    setTimeout(() => maybeShowCloudSyncBanner(), 3000);
+    setTimeout(async () => { await syncState; if (!maybeShowStorageBanner()) maybeShowCloudSyncBanner(); }, 3000);
     // רענון לא-רצוני בלי אימון פעיל — חזרה לטאב שבו המשתמש עמד, בלי לקפוץ הביתה
     if (_bootUIState && !_bootRestoredSession) restoreUIState(_bootUIState);
     // מעקב אחר מיקום הגלילה (throttle של שנייה) — כדי שהחזרה תהיה לאותה נקודה
@@ -568,6 +600,7 @@ const FS_REFRESH_AFTER_HIDDEN_MS = 20000;
 let _appHiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+        _checkNewDay();
         if (_appHiddenAt && Date.now() - _appHiddenAt > FS_REFRESH_AFTER_HIDDEN_MS &&
             typeof FirebaseManager !== 'undefined' && typeof FirebaseManager.refreshNetwork === 'function') {
             FirebaseManager.refreshNetwork();
@@ -587,6 +620,20 @@ document.addEventListener('visibilitychange', () => {
         _flushAIHistoryOnExit();    // שיחה פתוחה לא יוצאת מהמכשיר בלי גיבוי
     }
 });
+
+// _checkNewDay — היום התחלף כשהאפליקציה פתוחה (לילה ברקע, או חצות מול המסך), ומה שמוצג כ"היום" הוא
+// כבר אתמול. נקרא בחזרה לפרונט ובתחילת כל שעה; הקריאה הראשונה רק רושמת את היום.
+let _shownDay = '';
+function _checkNewDay() {
+    const prev = _shownDay, today = _blTodayStr();
+    if (prev === today) return;
+    _shownDay = today;
+    if (!prev) return;
+    const on = id => { const el = document.getElementById(id); return !!el && el.classList.contains('active'); };
+    try { fdOnNewDay(prev); } catch (e) { console.warn('GymPro: new day — diary', e); }
+    try { renderHomeTodayCards(); if (on('ui-week')) renderHeroCard(); } catch (e) { console.warn('GymPro: new day — home', e); }
+    try { if (on('ui-bodylog')) _refreshActiveView(); } catch (e) { console.warn('GymPro: new day — composition', e); }
+}
 
 // _flushAIHistoryOnExit — מסלול ה-AI נדחף עד v19.7.5 **רק** ב-closeAICoach(), ולכן
 // שיחה שהמודל שלה לא נסגר בכפתור (יציאה מהאפליקציה, רענון, iOS שמשחרר את ה-PWA)
@@ -608,6 +655,7 @@ window.addEventListener('online', () => _retryCloudSyncSilently());
 
 // iOS PWA: שחזור מ-bfcache לא תמיד יורה visibilitychange — pageshow מכסה את המקרה
 window.addEventListener('pageshow', (e) => {
+    _checkNewDay();
     if (e.persisted) { syncHealthNutrition(false, true); try { startWatchAutoPull(); } catch (_) {} }
     _refreshSettingsIfOpen();   // חזרה מהורדת קובץ — השדות נבנו מחדש ריקים
 });
@@ -1016,7 +1064,7 @@ function emptyStateHtml(icon, title, sub = '') {
     </div>`;
 }
 
-function playBeep(times = 1) {
+function playBeep(times = 1, volume = 0.3) {
     if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
     if (audioContext.state === 'suspended') audioContext.resume();
     for (let i = 0; i < times; i++) {
@@ -1024,7 +1072,7 @@ function playBeep(times = 1) {
             const o = audioContext.createOscillator();
             const g = audioContext.createGain();
             o.type = 'sine'; o.frequency.setValueAtTime(880, audioContext.currentTime);
-            g.gain.setValueAtTime(0.3, audioContext.currentTime);
+            g.gain.setValueAtTime(volume, audioContext.currentTime);
             g.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.4);
             o.connect(g); g.connect(audioContext.destination);
             o.start(); o.stop(audioContext.currentTime + 0.4);
@@ -1353,6 +1401,7 @@ function _abandonWorkout() {
     state.sessionElapsedSecs = 0;
     state.liveSessionId = null;
     state.archivedTimestamp = null;
+    state.finishedAt = null;
     state.cardio = null;
     if (typeof _cardioStopTimer === 'function') _cardioStopTimer();
     document.body.classList.remove('cardio-paused');
@@ -2111,9 +2160,7 @@ function openTargetHistorySheet() {
     _renderTargetHistoryList();
     const d = document.getElementById('th-date');
     if (d) {
-        const pad = x => String(x).padStart(2, '0');
-        const y = new Date(Date.now() - 86400000);   // עד אתמול
-        d.max = `${y.getFullYear()}-${pad(y.getMonth() + 1)}-${pad(y.getDate())}`;
+        d.max = _addDays(_blTodayStr(), -1);   // עד אתמול
         d.value = '';
     }
     ['th-kcal', 'th-p', 'th-c', 'th-f', 'th-fb'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
@@ -2146,7 +2193,7 @@ function closeAdvancedIOSheet() {
 // כשבפועל **כל אחד מהם** כבר גיבה את ארבעת המסמכים — כפילות משאריות גרסאות.
 // ובצד השחזור היה הפוך: שלושה שחזורים חלקיים ואף כפתור אחד ל-restoreAllFromCloud
 // שכבר הייתה כתובה. עכשיו: כפתור אחד לכל כיוון.
-function backupAllToCloud() {
+async function backupAllToCloud() {
     if (!FirebaseManager.isConfigured()) { showAlert('Firebase לא מוגדר. הגדר חיבור תחילה.'); return; }
     // הגנת ענן (הועברה לכאן מ-uploadAllToCloud שהוסרה): לא מעלים ממכשיר ריק —
     // אחרת התקנה טרייה הייתה דורסת גיבוי ענן קיים. מכשיר עם דאטה = מקור אמת.
@@ -2154,20 +2201,28 @@ function backupAllToCloud() {
     const hasData = (StorageManager.getArchive().length > 0) || (StorageManager.getBodyLog().length > 0) ||
                     (StorageManager.getFoodDb().length > 0) || (StorageManager.getNutritionDaily().length > 0);
     if (!hasData) { showAlert('אין נתונים מקומיים להעלאה — בוטל כדי לא לדרוס את הגיבוי בענן.'); return; }
+    if (!FirebaseManager._isSyncArmed() && !await _confirmReplaceCloud()) return;
     FirebaseManager._armSync();
     showCloudToast('מגבה לענן…', true, 'pending');
-    return Promise.all([
-        FirebaseManager.saveArchiveToCloud(),
-        FirebaseManager.saveConfigToCloud(),
-        FirebaseManager.saveNutritionRawToCloud(),
-        FirebaseManager.saveAIHistoryToCloud()
-    ]).then(results => {
-        const ok = results.every(Boolean);
-        if (ok && typeof dismissCloudSyncBanner === 'function') dismissCloudSyncBanner();
-        if (typeof updateFirebaseStatus === 'function') updateFirebaseStatus();
-        showAlert(ok ? 'כל הנתונים גובו לענן!'
-                     : 'חלק מהנתונים לא גובו. בדוק חיבור רשת ונסה שוב.');
-    });
+    const stores = ['archive', 'config', 'raw', 'ai'];
+    const results = await Promise.all(stores.map(s => FirebaseManager[FirebaseManager._SYNC_FNS[s]]()));
+    const failed = stores.filter((s, i) => !results[i]);
+    if (!failed.length) dismissCloudSyncBanner();
+    if (typeof updateFirebaseStatus === 'function') updateFirebaseStatus();
+    showAlert(!failed.length ? 'כל הנתונים גובו לענן!' : 'הגיבוי לענן לא הושלם:\n' +
+        failed.map(s => `${FirebaseManager.SIZE_STORE_LABELS[s]} — ${FirebaseManager.describeSyncFailure(s)}`).join('\n'));
+}
+
+// _confirmReplaceCloud — מכשיר שהסנכרון שלו אינו פעיל (טרם שוחזר, או שהשחזור לא הושלם):
+// אם בענן כבר יש גיבוי, "גבה" מחליף אותו רק אחרי אישור שמראה מה יש בכל צד.
+async function _confirmReplaceCloud() {
+    let cloud;
+    try { cloud = await FirebaseManager._cloudBackupInfo(); }
+    catch (e) { showAlert(`הגיבוי לענן לא בוצע: ${e.message}.`); return false; }
+    if (!cloud) return true;
+    return new Promise(done => showConfirm(
+        `בענן יש גיבוי מ-${StorageManager._fmtWhen(cloud.at)} עם ${cloud.workouts} אימונים, ובמכשיר יש ${StorageManager.getArchive().length}.\n\nלהחליף את הגיבוי שבענן במה שבמכשיר?`,
+        () => done(true), () => done(false)));
 }
 
 function restoreAllFromCloud() {
@@ -2177,16 +2232,11 @@ function restoreAllFromCloud() {
         // רשת ביטחון: צילום המצב הנוכחי לקובץ לפני שדורסים אותו
         try { StorageManager.exportFullBackup(); } catch (e) {}
         showCloudToast('מושך מהענן…', true, 'pending');
-        FirebaseManager.restoreAllFromCloud().then(res => {
-            const parts = [];
-            if (res.archive) parts.push(`${res.archive} אימונים`);
-            if (res.config)  parts.push('תזונה, שינה ושקילה');
-            if (res.ai)      parts.push('שיחות AI');
-            const summary = parts.length ? ' (' + parts.join(', ') + ')' : '';
-            showAlert('הנתונים שוחזרו מהענן' + summary + '!', () => { window.location.reload(); });
-        }).catch(e => {
-            showAlert('השחזור מהענן נכשל: ' + (e && e.message ? e.message : 'שגיאת רשת') + '. הנתונים במכשיר לא השתנו.');
-        }).then(done, done);
+        // נזרק רק לפני שנכתב משהו למכשיר — לכן "לא השתנו" נכון תמיד
+        FirebaseManager.restoreAllFromCloud()
+            .then(res => showAlert(FirebaseManager.describeRestore(res), () => { window.location.reload(); }),
+                  e => showAlert(`השחזור מהענן נכשל: ${e.message}. הנתונים במכשיר לא השתנו.`))
+            .then(done, done);
     }, done));
 }
 
@@ -2540,7 +2590,7 @@ function openCurrentPlanSheet() {
     let html = `
         <div class="plan-sheet-header">
             <div class="plan-sheet-title">תרגילים באימון</div>
-            <div class="plan-sheet-subtitle">${state.type}</div>
+            <div class="plan-sheet-subtitle">${escapeHtml(state.type)}</div>
         </div>
         <div class="plan-progress-row">
             <span class="plan-progress-label">${doneCount} / ${totalCount} הושלמו</span>
@@ -3423,20 +3473,16 @@ function initPickers() {
 
     if (state.clusterMode) {
         badge.innerText = `ROUND ${state.clusterRound}/${state.activeCluster.rounds}`;
-        badge.style.background = "var(--secondary)";
-        badge.style.color = "#0a0a0a";
-        badge.style.borderColor = "var(--secondary)";
-        const badgeRow = document.querySelector('.badge-row');
-        const label = document.createElement('span');
-        label.id = 'cluster-training-label';
-        label.className = 'cluster-training-lbl';
-        label.textContent = 'כעת מתאמנים';
-        badgeRow.appendChild(label);
+        // לצד תג UNILATERAL אין לתווית מקום ברוחב אייפון, והשורה כולה נשברה
+        if (!isUnilateral(state.currentExName)) {
+            const label = document.createElement('span');
+            label.id = 'cluster-training-label';
+            label.className = 'cluster-training-lbl';
+            label.textContent = 'כעת מתאמנים';
+            document.querySelector('.badge-row').appendChild(label);
+        }
     } else {
         badge.innerText = `SET ${Math.min(state.setIdx, state.currentEx.sets.length - 1) + 1}/${state.currentEx.sets.length}`;
-        badge.style.background = "var(--accent)";
-        badge.style.color = "";
-        badge.style.borderColor = "";
     }
 
     // clamp — חזרה לתרגיל שכל הסטים שלו נרשמו עלולה להציב setIdx מעבר לגבול המערך
@@ -3753,16 +3799,25 @@ function _buildRecommendationPrompt(exName) {
 
 // ─── שכבת תחבורה משותפת ל-Gemini (v17.12) ───────────────────────────────────
 // כל קריאות ה-API באפליקציה (צ'אט, one-shot, Vision, מזון, תוויות) חולקות את
-// אותם מנגנונים: סדר מודלים לפי "האחרון שהצליח", thinkingConfig מותאם-מודל,
+// אותם מנגנונים: סדר מודלים לפי "האחרון שהצליח", generationConfig מותאם-מודל,
 // timeout לניסיון, ו-fallback בין מודלים. אין לשכפל לולאת fetch — להשתמש כאן.
 
 const GEMINI_PREF_MODEL_KEY = 'gympro_ai_pref_model';
 
-// Gemini 3 אינו תומך ב-thinkingBudget:0 לכיבוי חשיבה — שם הפרמטר הוא thinkingLevel.
-// בלעדיו המודל "חושב" בברירת מחדל (medium), מבזבז את תקרת הטוקנים על מחשבות
-// ומחזיר טקסט גלוי ריק (finishReason=MAX_TOKENS) → תשובה ריקה/איטית מאוד.
-function _geminiThinkingConfig(modelName) {
-    return /gemini-3/i.test(modelName) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 };
+// _geminiGenConfig — הגדרות הבקשה לפי דור המודל. הזיהוי הוא של הדורות הישנים: השמות החדשים אינם בהכרח "gemini-3"
+// (gemini-helium, gemini-flash-latest), ועד v19.23.2 הם קיבלו את הפרמטר של 2.5.
+//   עד 2.5:  thinkingBudget:0 מכבה חשיבה.
+//   3 והלאה: אי אפשר לכבות, ובלי thinkingLevel המודל חושב הרבה. מה שחשב נספר בתוך maxOutputTokens, ותקרה של
+//            120–900 (סריקת משקל, הערכת מנה) נגמרת לפני שנכתבה תשובה. לכן החשיבה מקבלת תוספת משלה.
+//   3.5 והלאה: הטמפרטורה הוצאה משימוש. גוגל מתעלמת ממנה, ולפי התיעוד מודל עתידי עשוי להחזיר עליה 400.
+const GEMINI_THINK_ROOM = 2048;
+function _geminiGenConfig(modelName, base) {
+    const cfg = Object.assign({}, base);
+    if (!/gemini-(?![12]\b)/i.test(modelName)) { cfg.thinkingConfig = { thinkingBudget: 0 }; return cfg; }
+    cfg.thinkingConfig = { thinkingLevel: 'low' };
+    if (cfg.maxOutputTokens) cfg.maxOutputTokens += GEMINI_THINK_ROOM;
+    if (!/gemini-3(\.1)?-/i.test(modelName)) delete cfg.temperature;
+    return cfg;
 }
 
 // מודל מועדף — האחרון שהצליח נשמר ונבדק ראשון בקריאות הבאות.
@@ -3871,7 +3926,7 @@ function copyAiDiag() { if (typeof _copyText === 'function') _copyText(_aiDiagRe
 
 /**
  * _geminiRequest — בקשת generateContent אחת עם fallback על כל המודלים.
- * payload: { systemInstruction?, contents, generationConfig } — בלי thinkingConfig (מוזרק פר-מודל).
+ * payload: { systemInstruction?, contents, generationConfig } — בלי thinkingConfig (מוזרק פר-מודל ב-_geminiGenConfig).
  * opts: { timeoutMs=30000, json=false, fallbackStatuses=[400,404,429,503], feature, diagRun }
  *   feature — שם הפיצ'ר ביומן האבחון; diagRun — הצטרפות לריצת אבחון קיימת
  *   json=true → מפרסר JSON ומנסה מודל הבא גם על תשובה לא-תקינה (שימור התנהגות ה-Vision/מזון).
@@ -3880,6 +3935,15 @@ function copyAiDiag() { if (typeof _copyText === 'function') _copyText(_aiDiagRe
 async function _geminiRequest(payload, opts = {}) {
     return _aiDiagWrap(opts, 'קריאת AI', run => _geminiRequestCore(payload, opts, run));
 }
+// _aiNetFail — הבקשה לא הגיעה או נקטעה (ולא "המודל סירב"), ולכן מנסים את המודל הבא. הנוסח תלוי במנוע:
+// "Failed to fetch" בכרום, "NetworkError" בפיירפוקס, והשאר באייפון — שעד v19.23.2 לא זוהו, והקריאה נפלה
+// אחרי המודל הראשון. מחזיר את הסיבה לתצוגה, או '' כשזו אינה תקלת רשת.
+function _aiNetFail(e) {
+    if (e && e.name === 'AbortError') return 'timeout';
+    return /Failed to fetch|NetworkError|Load failed|network connection was lost|appears to be offline/i.test((e && e.message) || '')
+        ? 'שגיאת רשת' : '';
+}
+
 async function _geminiRequestCore(payload, opts, run) {
     const config = StorageManager.getAIConfig();
     if (!config.apiKey) throw new Error('API_KEY_MISSING');
@@ -3891,7 +3955,7 @@ async function _geminiRequestCore(payload, opts, run) {
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${config.apiKey}`;
             const body = {
                 contents: payload.contents,
-                generationConfig: Object.assign({}, payload.generationConfig, { thinkingConfig: _geminiThinkingConfig(modelName) })
+                generationConfig: _geminiGenConfig(modelName, payload.generationConfig)
             };
             if (payload.systemInstruction) body.system_instruction = payload.systemInstruction;
             var _t0 = _aiDiagTry(run, modelName);
@@ -3928,9 +3992,10 @@ async function _geminiRequestCore(payload, opts, run) {
             _geminiMarkModelOk(modelName);
             return { text, parts, finishReason: candidate?.finishReason || '', model: modelName };
         } catch (e) {
-            if (e.name === 'AbortError' || (e.message && (e.message.includes('Failed to fetch') || e.message.includes('NetworkError')))) {
-                _aiDiagAttempt(run, modelName, e.name === 'AbortError' ? 'timeout' : 'שגיאת רשת', _t0);
-                lastErr = `${modelName}: ${e.name === 'AbortError' ? 'timeout' : e.message}`;
+            const net = _aiNetFail(e);
+            if (net) {
+                _aiDiagAttempt(run, modelName, net, _t0);
+                lastErr = `${modelName}: ${net}`;
                 continue;
             }
             if (run && run.current) _aiDiagAttempt(run, modelName, 'שגיאה', _t0);
@@ -4043,13 +4108,12 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
 
     const models = _geminiOrderedModels(config);
     const _markOk = _geminiMarkModelOk;
-    const _thinkingConfig = _geminiThinkingConfig;
     // ב5: temperature ניתן לשליטה פר-קריאה (סיכום/Refine מבקשים 0.35 לצמצום הזיה);
     // ברירת מחדל 0.7 נשמרת לזיכרון המאמן ולפיצ'ר ה-AI בארכיון שמשתמשים באותה פונקציה.
     const _freeTemp = (opts.temperature != null) ? opts.temperature : 0.7;
-    const _genConfigFor = (modelName) => opts.freeText
-        ? { temperature: _freeTemp, maxOutputTokens: opts.maxTokens || 8192, thinkingConfig: _thinkingConfig(modelName) }
-        : { temperature: 0.35, maxOutputTokens: opts.maxTokens || 512, responseMimeType: 'application/json', thinkingConfig: _thinkingConfig(modelName) };
+    const _genConfigFor = (modelName) => _geminiGenConfig(modelName, opts.freeText
+        ? { temperature: _freeTemp, maxOutputTokens: opts.maxTokens || 8192 }
+        : { temperature: 0.35, maxOutputTokens: opts.maxTokens || 512, responseMimeType: 'application/json' });
 
     // freeText — מאפשרים עד 3 סבבי המשך אם התשובה נחתכה (finishReason === 'MAX_TOKENS')
     const MAX_CONT_ROUNDS = opts.freeText ? 3 : 0;
@@ -4112,9 +4176,10 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
             return fullText.trim();
         } catch(e) {
             // AbortError (timeout) או שגיאת רשת — מנסים את המודל הבא
-            if (e.name === 'AbortError' || (e.message && (e.message.includes('Failed to fetch') || e.message.includes('NetworkError')))) {
-                _aiDiagAttempt(run, modelName, e.name === 'AbortError' ? 'timeout' : 'שגיאת רשת', _t0);
-                lastErr = `${modelName}: ${e.name === 'AbortError' ? 'timeout' : e.message}`;
+            const net = _aiNetFail(e);
+            if (net) {
+                _aiDiagAttempt(run, modelName, net, _t0);
+                lastErr = `${modelName}: ${net}`;
                 continue;
             }
             if (run && run.current) _aiDiagAttempt(run, modelName, 'שגיאה', _t0);
@@ -4360,6 +4425,7 @@ function resetAndStartTimer(customTime = null) {
     // מנוחה חדשה — טבעת ה-Live חוזרת לעמוד המנוחה
     if (typeof _liveRingToRest === 'function' && document.body.classList.contains('live-mode-active')) _liveRingToRest();
 
+    let ended = false;   // סוף המנוחה כבר טופל
     state.timerInterval = setInterval(() => {
         const elapsed = Math.floor((Date.now() - state.startTime) / 1000);
         state.seconds = elapsed;
@@ -4367,7 +4433,12 @@ function resetAndStartTimer(customTime = null) {
         const secs = (state.seconds % 60).toString().padStart(2, '0');
         const progress = Math.min(state.seconds / target, 1);
         updateUI(mins, secs, progress);
-        if (state.seconds === target && soundEnabled) playBeep(2);
+        // פעם אחת, בבדיקה הראשונה שאחרי היעד. השוואה לשנייה המדויקת צפצפה בכל עשר הבדיקות של אותה שנייה,
+        // ולא צפצפה כלל אם הטלפון ישן בה. חזרה לאפליקציה יותר מדקה אחרי הסוף — בלי צפצוף.
+        if (!ended && elapsed >= target) {
+            ended = true;
+            if (soundEnabled && elapsed - target < 60) playBeep(2, 0.7);   // בעוצמה של עשרת הצפצופים החופפים
+        }
     }, 100);
 
     StorageManager.saveSessionState();
@@ -5426,6 +5497,7 @@ function toggleWeekEnd() {
 
 function finish() {
     stopRestTimer();
+    state.finishedAt = Date.now();   // השעה שנרשמת בארכיון — לא מתי לחצו "שמור וסגור"
     state.workoutDurationMins = state.sessionElapsedSecs ? Math.round(state.sessionElapsedSecs / 60) : 0;
 
     // שמירה מיידית לארכיון — מונע אובדן מידע אם המשתמש לא ילחץ "שמור וסגור".
@@ -5436,12 +5508,8 @@ function finish() {
     // אסור לאפס timestamp קיים — finish() שנקרא פעמיים על אותו אימון היה יוצר
     // רשומת ארכיון שנייה במקום upsert לרשומה הקיימת
     state.archivedTimestamp = state.liveSessionId || state.archivedTimestamp || null;
-    _saveToArchive('');
-    if (typeof FirebaseManager !== 'undefined' && FirebaseManager.isConfigured()) {
-        FirebaseManager.saveArchiveToCloud()
-            .then(ok => notifyCloudSaveFailure(ok, 'archive', 'גיבוי ארכיון'))
-            .catch(() => {});
-    }
+    const saved = _saveToArchive('');
+    if (saved) _backupArchiveQuietly();
 
     const summaryNote = document.getElementById('summary-note');
     if (summaryNote) summaryNote.value = '';
@@ -5449,6 +5517,34 @@ function finish() {
     navigate('ui-summary');
     buildSummaryUI();
     StorageManager.saveSessionState();
+    if (!saved) _archiveSaveFailed(_retryFinishSave);
+}
+
+// _backupArchiveQuietly — גיבוי הארכיון לענן אחרי סיום אימון; רק כשל מוצג.
+function _backupArchiveQuietly() {
+    if (typeof FirebaseManager === 'undefined' || !FirebaseManager.isConfigured()) return;
+    FirebaseManager.saveArchiveToCloud()
+        .then(ok => notifyCloudSaveFailure(ok, 'archive', 'גיבוי ארכיון'))
+        .catch(() => {});
+}
+
+// _retryFinishSave — שמירה חוזרת ממסך הסיכום אחרי שהראשונה נכשלה (אירובי וכוח).
+function _retryFinishSave() {
+    const noteEl = document.getElementById('summary-note');
+    const note = noteEl ? noteEl.value.trim() : '';
+    if (!(isCardioSession() ? _saveCardioToArchive(note) : _saveToArchive(note))) { _archiveSaveFailed(_retryFinishSave); return; }
+    _backupArchiveQuietly();
+    buildSummaryUI();
+    showCloudToast('האימון נשמר בארכיון', true);
+}
+
+// _summaryNoteHtml — שדה ההערה של מסך הסיכום (כוח ואירובי). הערך: מה שהוקלד, ואחרת מה שכבר נשמר
+// ברשומה. עד v19.23.2 כל רינדור מחדש (עריכת סט, שחזור אחרי סגירה) בנה שדה ריק, ו"שמור וסגור"
+// דרס איתו את ההערה.
+function _summaryNoteHtml(entry) {
+    const el = document.getElementById('summary-note');
+    const val = (el && el.value) || (entry && entry.note) || '';
+    return `<input type="text" id="summary-note" class="summary-note-input" placeholder="איך היה האימון? (הערה כללית לארכיון)..." value="${escapeHtml(val)}">`;
 }
 
 function buildSummaryUI() {
@@ -5457,9 +5553,8 @@ function buildSummaryUI() {
     // אירובי — מסך סיכום משלו: אותם מדדים, בלי סיכום מאמן ובלי נפח/סטים
     if (typeof isCardioSession === 'function' && isCardioSession()) { buildCardioSummaryUI(area); return; }
 
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' });
-    const timeStr = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    // אותו תאריך ושעה שנרשמו בארכיון — גם כשהמסך משוחזר למחרת
+    const { date: dateStr, time: timeStr } = _archiveStamp(state.archivedTimestamp || Date.now(), state.finishedAt);
 
     const realSets = state.log.filter(l => !l.skip);
     const setsCount = realSets.filter(l => !l.drop).length;   // דרופ אינו סט נוסף
@@ -5497,7 +5592,7 @@ function buildSummaryUI() {
             const _row = (s, label, isDrop) => {
                 exVol += _setVol(s);
                 const realIdx = realSets.indexOf(s);
-                const noteStr = s.note ? ` | ${s.note}` : '';
+                const noteStr = s.note ? ` | ${escapeHtml(s.note)}` : '';
                 const rirStr = s.rir !== undefined ? s.rir : '—';
                 return `
                 <div class="set-row${isDrop ? ' set-row--drop' : ''}">
@@ -5540,13 +5635,13 @@ function buildSummaryUI() {
                 
                 roundSets.forEach((s, i) => {
                     const realIdx = realSets.indexOf(s);
-                    const noteStr = s.note ? ` | ${s.note}` : '';
+                    const noteStr = s.note ? ` | ${escapeHtml(s.note)}` : '';
                     const rirStr = s.rir !== undefined ? s.rir : '—';
                     roundRows += `
                     <div class="set-row">
                         <div class="set-num">${(i + 1).toString().padStart(2, '0')}</div>
                         <div class="set-details">
-                            <span style="color:var(--text-dim);font-size:0.85em;margin-left:6px;">${s.exName}</span><br>
+                            <span style="color:var(--text-dim);font-size:0.85em;margin-left:6px;">${escapeHtml(s.exName)}</span><br>
                             ${_fmtW(s)} × ${s.r} <span style="opacity:0.5;font-size:0.85em">(RIR ${rirStr}${noteStr})</span>
                         </div>
                         <button class="set-edit-btn" onclick="openSummaryEditSetModal(${realIdx})">ערוך</button>
@@ -5615,7 +5710,7 @@ function buildSummaryUI() {
     const html = `
         <div class="summary-header">
             <div class="summary-subtitle">${dateStr} • ${timeStr}</div>
-            <div class="summary-subtitle" style="color:var(--text-dim);margin-top:2px;text-transform:none;">${state.type}</div>
+            <div class="summary-subtitle" style="color:var(--text-dim);margin-top:2px;text-transform:none;">${escapeHtml(state.type)}</div>
             <h1 class="summary-title">סיימנו<br>להיום.</h1>
         </div>
 
@@ -5640,7 +5735,7 @@ function buildSummaryUI() {
         <div id="sum-tab-metrics" class="tab-content${defaultTab === 'metrics' ? ' active' : ''}" data-ts="${archiveTs || ''}">${metricsHtml}</div>
         <div id="sum-tab-log" class="tab-content${defaultTab === 'log' ? ' active' : ''}">${cardsHtml}</div>
 
-        <input type="text" id="summary-note" class="summary-note-input" placeholder="איך היה האימון? (הערה כללית לארכיון)...">
+        ${_summaryNoteHtml(archiveEntry)}
 
         ${copyToggleHtml}
         <button id="summary-save-btn" class="btn-main primary-gradient pulse" onclick="copyResult()" style="margin-top:10px;">שמור וסגור</button>
@@ -5687,8 +5782,8 @@ async function copyResult() {
         if (btn) { btn.textContent = origLabel; btn.disabled = false; }
     }
 
-    if (typeof isCardioSession === 'function' && isCardioSession()) _saveCardioToArchive(note);
-    else _saveToArchive(note);
+    // בלי שמירה שהצליחה לא ממשיכים: מכאן והלאה הסשן נמחק, והוא העותק היחיד של האימון
+    if (!(_isCardio ? _saveCardioToArchive(note) : _saveToArchive(note))) { _archiveSaveFailed(copyResult); return; }
 
     // גיבוי אוטומטי לענן אחרי שמירת אימון.
     // סנכרון לא-חמוש הוא דילוג מכוון (הגנת ענן), לא כשל — אין להתריע עליו.
@@ -5732,127 +5827,181 @@ async function copyResult() {
     showAlert("האימון נשמר! הסיכום הועתק ללוח.", () => { window.location.reload(); });
 }
 
-function _saveToArchive(note) {
-    const now = new Date();
-    const dateStr = `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`;
-    const timeStr = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-    const archiveDateStr = now.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' });
+// ARCHIVE-SUMMARY-START — בלוק טהור, נבדק ב-test/archive-summary.test.js וב-test/unified-compact.test.js.
+// מקור אמת **אחד** ל-details ולטקסט הסיכום, לשלושת הצרכנים: סיום אימון (_saveToArchive), עריכה
+// בארכיון (_recalcArchiveDetails / _rebuildArchiveSummary) ודחיסת הקובץ המאוחד (bodylog-logic.js).
+// עד v19.23.2 היו שלושה עותקים, והעותק של העריכה השמיט בשקט הערות תרגיל ותרגילים שדולגו.
 
-    // ARCHIVE-SUMMARY-START — נבדק ב-test/unified-compact.test.js מול _uniSummaryFromLog (bodylog-logic.js).
-    // שינוי בפורמט הסיכום כאן מחייב עדכון שם, אחרת הקובץ המאוחד מפסיק לדחוס סיכומים.
-    const exOrder = [];
-    const exMap = {};
+// _archiveDetailsFromLog — { details, exOrder } מתוך log. noteOf(ex) — הערת התרגיל: היא אינה
+// נגזרת מה-log, ולכן מי שבונה מחדש חייב להעביר אותה.
+function _archiveDetailsFromLog(log, noteOf) {
+    const details = {}, exOrder = [];
+    const slot = (ex) => {
+        if (!details[ex]) { details[ex] = { sets: [], vol: 0 }; exOrder.push(ex); }
+        return details[ex];
+    };
     // דרופ משורשר לשורת סט האב (⤵) ולא נדחף כרשומה נפרדת — כך
     // details[ex].sets.length נשאר ספירת הסטים האמיתית לכל האנליטיקה.
-    state.log.forEach(entry => {
+    log.forEach(entry => {
         if (entry.skip) return;
-        const key = entry.exName;
-        if (!exMap[key]) { exMap[key] = { sets: [], skips: 0, isMain: false }; exOrder.push(key); }
+        const d = slot(entry.exName);
         const line = _setLineText(entry, null, true);
-        if (entry.drop && exMap[key].sets.length) {
-            exMap[key].sets[exMap[key].sets.length - 1] += ` ${DROP_ARROW} ${line}`;
-        } else {
-            exMap[key].sets.push(line);
-        }
+        if (entry.drop && d.sets.length) d.sets[d.sets.length - 1] += ` ${DROP_ARROW} ${line}`;
+        else d.sets.push(line);
     });
-
-    // mark skipped
-    state.log.forEach(entry => {
-        if (!entry.skip) return;
-        const key = entry.exName;
-        if (!exMap[key]) { exMap[key] = { sets: [], skips: 0, isMain: false }; exOrder.push(key); }
-        exMap[key].skips++;
+    log.forEach(entry => { if (entry.skip) slot(entry.exName); });   // דולג כולו — נשאר ברשומה בלי סטים
+    exOrder.forEach(ex => {
+        const d = details[ex];
+        d.sets.forEach(setStr => { d.vol += _setStrVol(setStr) * (isUnilateral(ex) ? 2 : 1); });
+        const note = noteOf && noteOf(ex);
+        if (note) d.note = note;
     });
+    return { details, exOrder };
+}
 
-    if (state.workouts && state.workouts[state.type]) {
-        state.workouts[state.type].forEach(item => {
-            if (item.isMain && exMap[item.name]) exMap[item.name].isMain = true;
-        });
-    }
-
-    const weekLabel = state.week === 'deload' ? 'Deload' :
-                      state.isFreestyle       ? 'Freestyle' :
-                                                `Week ${state.week}`;
-
-    // ── details (by exercise name — used by analytics / volume calculations) ──
-    const details = {};
-    let totalVol = 0;
-    exOrder.forEach(exName => {
-        const data = exMap[exName];
-        let exVol = 0;
-        data.sets.forEach(setStr => {
-            exVol += _setStrVol(setStr) * (isUnilateral(exName) ? 2 : 1);
-        });
-        totalVol += exVol;
-        details[exName] = { sets: data.sets, vol: exVol };
-        const exNote = state.exNotes && state.exNotes[exName];
-        if (exNote) details[exName].note = exNote;
-    });
-
-    // ── summaryLines — segment-based to preserve cluster round structure ──
-    const summaryLines = [
+// _archiveSummaryText — הטקסט של הסיכום. w = רשומת ארכיון (type, week, duration, timestamp, note, log,
+// details, exOrder). tagOf(ex) — מה שבין שם התרגיל ל-" (Vol:" (Main/TM/נגזר/צד אחד); אין לו שדה ברשומה.
+// legacyEdit — הפורמט שעריכה בארכיון כתבה עד v19.23.2 (בלי הערות תרגיל ובלי Skipped). קיים רק כדי
+// שהקובץ המאוחד ימשיך לזהות רשומות ישנות; אין לכתוב איתו סיכום חדש.
+function _archiveSummaryText(w, tagOf, legacyEdit) {
+    const d = new Date(w.timestamp);
+    // Freestyle מזוהה לפי type — שדה week הוא תמיד מספר/'deload' (הרשומה לא שומרת isFreestyle)
+    const weekLabel = w.week === 'deload' ? 'Deload'
+                    : (w.type === 'Freestyle' || w.week === 'Freestyle') ? 'Freestyle'
+                    : w.week ? `Week ${w.week}` : '';
+    const lines = [
         'GYMPRO ELITE SUMMARY',
-        `${state.type} | ${weekLabel} | ${dateStr} | ${state.workoutDurationMins}m`,
+        `${w.type}${weekLabel ? ' | ' + weekLabel : ''} | ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()} | ${w.duration || 0}m`,
         ''
     ];
-    if (note) { summaryLines.push(`הערה: ${note}`); summaryLines.push(''); }
+    if (w.note) { lines.push(`הערה: ${w.note}`); lines.push(''); }
 
-    const _segs = [];
-    state.log.filter(l => !l.skip).forEach(entry => {
-        const last = _segs[_segs.length - 1];
-        if (!entry.isCluster) {
-            if (last && last.type === 'normal' && last.exName === entry.exName) last.sets.push(entry);
-            else _segs.push({ type: 'normal', exName: entry.exName, sets: [entry] });
-        } else {
+    const det = w.details || {};
+    const exHead = (ex) => {
+        const vol = (det[ex] && det[ex].vol) || 0;
+        const volStr = vol >= 1000 ? (vol / 1000).toFixed(1) + 't' : vol + 'kg';
+        lines.push(`${ex}${tagOf(ex) || ''} (Vol: ${volStr}):`);
+        if (!legacyEdit && det[ex] && det[ex].note) lines.push(`הערת תרגיל: ${det[ex].note}`);
+    };
+
+    // אימון ישן בלי log — הסטים קיימים רק כשורות ב-details
+    if (!Array.isArray(w.log) || !w.log.length) {
+        const order = (w.exOrder || []).filter(ex => det[ex]);
+        order.concat(Object.keys(det).filter(ex => !order.includes(ex))).forEach(ex => {
+            if (!det[ex].sets || !det[ex].sets.length) return;
+            exHead(ex);
+            det[ex].sets.forEach(setStr => lines.push(setStr));
+            lines.push('');
+        });
+        return lines.join('\n').trimEnd();
+    }
+
+    // סגמנטים לפי סדר הביצוע — רצף סטים של אותו תרגיל, או בלוק קלאסטר לפי סבבים
+    const done = new Set(), skipped = new Set(), segs = [];
+    w.log.forEach(entry => {
+        if (entry.skip) { skipped.add(entry.exName); return; }
+        done.add(entry.exName);
+        const last = segs[segs.length - 1];
+        if (entry.isCluster) {
             if (last && last.type === 'cluster') last.sets.push(entry);
-            else _segs.push({ type: 'cluster', sets: [entry] });
-        }
+            else segs.push({ type: 'cluster', sets: [entry] });
+        } else if (last && last.type === 'normal' && last.exName === entry.exName) last.sets.push(entry);
+        else segs.push({ type: 'normal', exName: entry.exName, sets: [entry] });
     });
 
-    _segs.forEach(seg => {
+    segs.forEach(seg => {
         if (seg.type === 'normal') {
-            const exName = seg.exName;
-            const exVol = details[exName] ? details[exName].vol : 0;
-            const volStr = exVol >= 1000 ? (exVol / 1000).toFixed(1) + 't' : exVol + 'kg';
-            const exTM = exMap[exName] && exMap[exName].isMain ? _displayTM(exName) : null;
-            const mainTag = exMap[exName] && exMap[exName].isMain ? (exTM != null ? ` (Main, TM: ${exTM}kg)` : ' (Main)') : '';
-            const derTag = !mainTag && state.derivedUsed ? _tmDerivedTag(state.derivedUsed[exName]) : '';
-            const uniTag = isUnilateral(exName) ? ' (צד אחד)' : '';
-            summaryLines.push(`${exName}${mainTag}${derTag}${uniTag} (Vol: ${volStr}):`);
-            if (state.exNotes && state.exNotes[exName]) summaryLines.push(`הערת תרגיל: ${state.exNotes[exName]}`);
-            _groupSetsWithDrops(seg.sets).forEach(g => {
-                summaryLines.push(_setLineText(g.entry, g.drops, true));
-            });
-            if (exMap[exName] && exMap[exName].skips > 0) summaryLines.push('(Skipped)');
-            summaryLines.push('');
-        } else {
-            const byRound = {};
-            seg.sets.forEach(entry => {
-                const rn = entry.round || 1;
-                if (!byRound[rn]) byRound[rn] = [];
-                byRound[rn].push(entry);
-            });
-            Object.keys(byRound).map(Number).sort((a, b) => a - b).forEach(rn => {
-                summaryLines.push(`Cluster סבב ${rn}:`);
-                byRound[rn].forEach(entry => {
-                    const rir = entry.rir !== undefined ? entry.rir : '—';
-                    const noteStr = entry.note ? ` | Note: ${entry.note}` : '';
-                    summaryLines.push(`  ${entry.exName}: ${_fmtW(entry)} x ${entry.r} (RIR ${rir})${noteStr}`);
-                });
-                summaryLines.push('');
-            });
+            exHead(seg.exName);
+            _groupSetsWithDrops(seg.sets).forEach(g => lines.push(_setLineText(g.entry, g.drops, true)));
+            if (!legacyEdit && skipped.has(seg.exName)) lines.push('(Skipped)');
+            lines.push('');
+            return;
         }
+        const byRound = {};
+        seg.sets.forEach(entry => { const rn = entry.round || 1; (byRound[rn] || (byRound[rn] = [])).push(entry); });
+        Object.keys(byRound).map(Number).sort((a, b) => a - b).forEach(rn => {
+            lines.push(`Cluster סבב ${rn}:`);
+            byRound[rn].forEach(entry => {
+                const rir = entry.rir !== undefined ? entry.rir : '—';
+                lines.push(`  ${entry.exName}: ${_fmtW(entry)} x ${entry.r} (RIR ${rir})${entry.note ? ` | Note: ${entry.note}` : ''}`);
+            });
+            lines.push('');
+        });
     });
 
-    // Skip-only exercises not covered by segments
-    const _coveredNormal = new Set(_segs.filter(s => s.type === 'normal').map(s => s.exName));
-    exOrder.forEach(exName => {
-        if (!_coveredNormal.has(exName) && exMap[exName] && exMap[exName].skips > 0 && !exMap[exName].sets.length) {
-            summaryLines.push(`${exName}: (Skipped)`);
-            summaryLines.push('');
-        }
+    // תרגילים שדולגו כולם — אחרי כל הסגמנטים, לפי סדר הופעתם ב-log
+    if (!legacyEdit) skipped.forEach(ex => {
+        if (!done.has(ex)) { lines.push(`${ex}: (Skipped)`); lines.push(''); }
     });
-    // ARCHIVE-SUMMARY-END
+    return lines.join('\n').trimEnd();
+}
+// ARCHIVE-SUMMARY-END
+
+// _archiveStamp — תאריך ושעה של רשומת הארכיון. היום הוא תמיד היום של ה-timestamp (כמו בלוח השנה
+// ובאנליטיקה), והשעה היא רגע **הסיום**. עד v19.23.2 שניהם נגזרו מרגע השמירה האחרונה, ולכן אימון
+// שנגמר לפני חצות ונסגר אחריה קיבל את תאריך המחרת.
+function _archiveStamp(ts, finishedAt) {
+    const day = new Date(ts), end = new Date(finishedAt || ts);
+    // עם גשר השעון ts הוא ההתחלה; אימון שחצה חצות מציג את שעת ההתחלה, כדי שהשעה תתאים ליום
+    const at = end.toDateString() === day.toDateString() ? end : day;
+    return {
+        date: day.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' }),
+        time: at.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
+    };
+}
+
+// _archiveUpsert — כתיבת הרשומה לארכיון. מחזיר true **רק** כשהכתיבה הצליחה; הקורא חייב לבדוק
+// ולהציג את הכשל (_archiveSaveFailed). רשומה קיימת מתעדכנת במקומה בלבד: עד v19.23.2 עדכון שנכשל
+// נפל ל-saveToArchive, שמוסיף עותק שני של אותו אימון.
+function _archiveUpsert(ts, entry) {
+    const exists = StorageManager.getArchive().some(a => a.timestamp === ts);
+    const write = () => exists ? StorageManager.updateArchiveEntry(ts, entry, true) : StorageManager.saveToArchive(entry, true);
+    // אחסון מלא — מפנים מהמאגר מזונות שהגיעו מחיפוש ומעולם לא נבחרו, ומנסים שוב
+    return write() || (StorageManager.pruneUnusedFoodCache() > 0 && write());
+}
+
+// _archiveSaveFailed — האימון לא נכתב לארכיון. הסשן **נשאר**: עד v19.23.2 "שמור וסגור" הודיע
+// "האימון נשמר!", מחק את הסשן וטען מחדש, והאימון אבד. ממסך הסיכום אין יציאה להגדרות, ולכן
+// הפינוי (באישור) נעשה מכאן. retry — מה להריץ אחרי שהתפנה מקום.
+function _archiveSaveFailed(retry) {
+    const generic = document.getElementById('custom-alert-modal');
+    if (generic) generic.style.display = 'none';   // "האחסון מלא" הכללי של שמירת הסשן — כאן באה ההודעה המדויקת
+    const ts = state.archivedTimestamp;
+    const inArchive = !!ts && StorageManager.getArchive().some(a => a.timestamp === ts);
+    const why = StorageManager.writeFailReason();
+    const head = inArchive
+        ? `השינוי האחרון לא נשמר — ${why}. האימון עצמו כבר בארכיון.`
+        : `האימון לא נשמר בארכיון — ${why}. הוא נשאר פתוח כאן ולא נמחק.`;
+    const chat = StorageManager.isQuotaFail() ? StorageManager.storageShares().find(x => x.key === StorageManager.KEY_AI_HISTORY) : null;
+    if (chat && chat.pct >= 1) {
+        showConfirm(`${head}\n\nלמחוק את היסטוריית השיחות עם המאמן (${chat.pct}% מהאחסון) ולשמור שוב?`, () => {
+            StorageManager.clearAIHistory();
+            retry();
+        });
+        return;
+    }
+    showAlert(`${head}\n\nסגור את האפליקציה ופתח אותה מחדש, בחר להמשיך את האימון ולחץ שוב "שמור וסגור".`);
+}
+
+function _saveToArchive(note) {
+    // upsert לפי timestamp — finish() יוצר את הרשומה מיד, ועדכונים נוספים (הערה, aiSummary,
+    // עריכת סטים) ממזגים לאותה רשומה במקום ליצור כפילות.
+    const ts = state.archivedTimestamp || state.finishedAt || Date.now();
+    state.archivedTimestamp = ts;
+    const stamp = _archiveStamp(ts, state.finishedAt);
+
+    // details — לפי שם תרגיל; משמש את האנליטיקה וחישובי הנפח
+    const { details, exOrder } = _archiveDetailsFromLog(state.log, ex => state.exNotes && state.exNotes[ex]);
+
+    const mainNames = new Set(((state.workouts && state.workouts[state.type]) || [])
+        .filter(item => item.isMain).map(item => item.name));
+    const tagOf = (ex) => {
+        const isMain = mainNames.has(ex);
+        const exTM = isMain ? _displayTM(ex) : null;
+        const mainTag = isMain ? (exTM != null ? ` (Main, TM: ${exTM}kg)` : ' (Main)') : '';
+        const derTag = !mainTag && state.derivedUsed ? _tmDerivedTag(state.derivedUsed[ex]) : '';
+        return mainTag + derTag + (isUnilateral(ex) ? ' (צד אחד)' : '');
+    };
 
     // ── Minimal log stored for display (archive detail view) ──
     const archivedLog = state.log.map(l => ({
@@ -5861,10 +6010,6 @@ function _saveToArchive(note) {
         drop: l.drop || undefined   // בלי זה דגל הדרופ נעלם ברגע שהאימון נשמר
     }));
 
-    // upsert לפי timestamp — finish() יוצר את הרשומה מיד, ועדכונים נוספים (הערה, aiSummary,
-    // עריכת סטים) ממזגים לאותה רשומה במקום ליצור כפילות.
-    const ts = state.archivedTimestamp || Date.now();
-    state.archivedTimestamp = ts;
     const aiSummary = (_coachSummaryText || _existingAiSummary(ts) || '').slice(0, 6000);
 
     // מצב תזונתי בעת האימון — נשמר פעם אחת (נתון קבוע); עריכות עתידיות לא דורסות אותו
@@ -5874,12 +6019,12 @@ function _saveToArchive(note) {
 
     const archiveEntry = {
         timestamp: ts,
-        date: archiveDateStr,
-        time: timeStr,
+        date: stamp.date,
+        time: stamp.time,
         type: state.type,
         week: state.week,
         duration: state.workoutDurationMins,
-        summary: summaryLines.join('\n').trimEnd(),
+        summary: '',
         details,
         exOrder,
         log: archivedLog,
@@ -5891,15 +6036,11 @@ function _saveToArchive(note) {
         readiness: _readinessAtSave(ts, _prevEntry),
         aiSummary
     };
+    archiveEntry.summary = _archiveSummaryText(archiveEntry, tagOf);
 
-    let saved = StorageManager.updateArchiveEntry(ts, archiveEntry);
-    if (!saved) saved = StorageManager.saveToArchive(archiveEntry);
-    if (!saved) {
-        // כשל כתיבה (אחסון מלא) — האימון לא נשמר בארכיון; חובה להתריע ולא להמשיך בשקט
-        showAlert('שגיאה: האימון לא נשמר בארכיון! האחסון המקומי מלא — ייצא גיבוי ופנה מקום, ואז סיים שוב.');
-        return;
-    }
+    if (!_archiveUpsert(ts, archiveEntry)) return false;
     haptic('success');
+    return true;
 }
 
 // _existingAiSummary — שולף aiSummary שכבר נשמר ברשומה (שחזור/חזרה למסך)
@@ -6623,7 +6764,7 @@ function openHistoryDrawer() {
 
     const histExTM = _isMainExInCurrentWorkout(state.currentExName) ? _displayTM(state.currentExName) : null;
     const histTmBadgeHtml = histExTM != null ? `<span class="slog-tm-badge">TM ${histExTM}kg</span>` : '';
-    content.innerHTML = `<h3 style="margin:0 0 10px;">${state.currentExName}${histTmBadgeHtml}</h3><div id="history-pager-host"></div>`;
+    content.innerHTML = `<h3 style="margin:0 0 10px;">${escapeHtml(state.currentExName)}${histTmBadgeHtml}</h3><div id="history-pager-host"></div>`;
     _renderHistoryPager(document.getElementById('history-pager-host'), performances);
 
     overlay.style.display = 'block';
@@ -6773,10 +6914,44 @@ function saveSetEdit() {
     StorageManager.saveSessionState();
     if (fromLog) { openSessionLog(); }
     else if (fromSummary) {
-        const noteEl = document.getElementById('summary-note');
-        _saveToArchive(noteEl ? noteEl.value.trim() : ''); // upsert — שומר את העריכה ברשומה
-        buildSummaryUI();
+        _saveSummaryEdit();
     }
+}
+
+// _saveSummaryEdit — עריכת/מחיקת סט ממסך הסיכום: upsert לרשומה שכבר בארכיון ורינדור מחדש.
+function _saveSummaryEdit() {
+    const noteEl = document.getElementById('summary-note');
+    const saved = _saveToArchive(noteEl ? noteEl.value.trim() : '');
+    buildSummaryUI();
+    if (!saved) _archiveSaveFailed(_retryFinishSave);
+}
+
+// SETDELETE-START — בלוק טהור, נבדק ב-test/set-delete.test.js (אל תסיר את הסמנים)
+// _dropsOf — הדרופים של סט: הרצף שמיד אחריו, של אותו תרגיל. שורות skip אינן קוטעות את הרצף.
+function _dropsOf(log, entry) {
+    const out = [];
+    for (let i = log.indexOf(entry) + 1; i > 0 && i < log.length; i++) {
+        const e = log[i];
+        if (e.skip) continue;
+        if (!e.drop || e.exName !== entry.exName) break;
+        out.push(e);
+    }
+    return entry.drop ? [] : out;
+}
+
+// _removeSetWithDrops — מחיקת סט מ-log (במקום). דרופ שנשאר בלי סט האב נספר בכל המסכים כסט רגיל,
+// ומשקלו המופחת נכנס להיסטוריה; לכן הדרופים נמחקים יחד עם האב.
+function _removeSetWithDrops(log, entry) {
+    const gone = [entry].concat(_dropsOf(log, entry));
+    for (let i = log.length - 1; i >= 0; i--) if (gone.includes(log[i])) log.splice(i, 1);
+    return gone.length;
+}
+// SETDELETE-END
+
+// _confirmSetDelete — סט בלי דרופים נמחק מיד, כמו תמיד; עם דרופים — אישור שאומר מה עוד יימחק.
+function _confirmSetDelete(drops, onDelete) {
+    if (!drops) { onDelete(); return; }
+    showConfirm(drops === 1 ? 'לסט הזה מחובר דרופ. למחוק את שניהם?' : `לסט הזה מחוברים ${drops} דרופים. למחוק את כולם?`, onDelete);
 }
 
 function deleteSetFromLog() {
@@ -6788,17 +6963,20 @@ function deleteSetFromLog() {
     const realSets = state.log.filter(l => !l.skip);
     const entry = realSets[_editSetRealIdx];
     if (!entry) return;
-    const logIdx = state.log.indexOf(entry);
-    if (logIdx !== -1) state.log.splice(logIdx, 1);
-    const fromLog = _editFromLog, fromSummary = _editFromSummary;
-    closeEditModal();
-    StorageManager.saveSessionState();
-    if (fromLog) { openSessionLog(); }
-    else if (fromSummary) {
-        const noteEl = document.getElementById('summary-note');
-        _saveToArchive(noteEl ? noteEl.value.trim() : ''); // upsert — שומר את העריכה ברשומה
-        buildSummaryUI();
-    }
+    // דרופ פתוח על הסט שנמחק — יוצאים ממנו, אחרת הדרופ הבא יירשם בלי סט אב
+    const dropParent = (state.dropMode || state.dropDone)
+        ? state.log.filter(l => !l.skip && !l.drop && l.exName === state.currentExName).pop() : null;
+    _confirmSetDelete(_dropsOf(state.log, entry).length, () => {
+        _removeSetWithDrops(state.log, entry);
+        if (entry === dropParent) _advanceAfterSet(state.dropDone);
+        const fromLog = _editFromLog, fromSummary = _editFromSummary;
+        closeEditModal();
+        StorageManager.saveSessionState();
+        if (fromLog) { openSessionLog(); }
+        else if (fromSummary) {
+            _saveSummaryEdit();
+        }
+    });
 }
 
 function closeEditModal() {
@@ -7076,7 +7254,7 @@ function _buildBodylogAIContext(slim) {
     s += `שקילה אחרונה: ${last.weight}kg`;
     if (last.bodyFat != null) s += ` | שומן ${last.bodyFat}%`;
     s += ` (${last.date}) | סך שקילות: ${log.length}\n`;
-    const cutoff = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    const cutoff = _blCutoff(30);
     const ref = log.filter(e => e.date <= cutoff).slice(-1)[0] || log[0];
     if (ref && ref !== last) {
         const d = last.weight - ref.weight;
@@ -8666,7 +8844,7 @@ function saveAISettings() {
 // ה-PWA החוצה וחזרה) השדות ריקים, ומחרוזת ריקה עברה את ההגנה `!== undefined`
 // שב-StorageManager ומחקה את הסוד. קונפיג Firebase שרד כי הוא נשמר ממודל נפרד —
 // וזו הייתה החתימה שזיהתה את התקלה. שלוש שכבות הגנה בלתי-תלויות:
-//   1. _bridgeToggle — מתג כותב **רק** את דגל ההפעלה, לעולם לא נוגע בסודות.
+//   1. toggleBridge — מתג כותב **רק** את דגל ההפעלה, לעולם לא נוגע בסודות.
 //   2. _bridgeConfirmClear — ריקון שדה דורש אישור מפורש (מחיקה מכוונת נשמרה).
 //   3. _bridgeFill — אכלוס שדות ללא תנאי (למעט שדה בפוקוס) — אין מצב ריק סמוי.
 
@@ -8685,15 +8863,6 @@ function _bridgeConfirmClear(label, pairs, proceed, restore) {
     if (!clearing.length) { proceed(); return; }
     showConfirm(`לרוקן ${clearing.join(' ו')} של ${label}? הערך השמור יימחק.`, proceed,
         () => { if (typeof restore === 'function') restore(); });
-}
-
-// מתג הפעלה — כותב רק את דגל ה-ON (url/token נשארים undefined ולכן לא נכתבים).
-function _bridgeToggle(toggleId, save, after) {
-    const on = !!(document.getElementById(toggleId) || {}).checked;
-    save(on);
-    if (typeof after === 'function') after(on);
-    if (typeof _syncBridgeCollapse === 'function') _syncBridgeCollapse();
-    _afterConnectionChange();
 }
 
 // שליחה ידנית של קובץ החיבורים — בניית המטען + fetch לוקחות שנייה ויותר.
@@ -9119,6 +9288,7 @@ async function syncHealthNutrition(manual = false, force = false) {
 function _scheduleHealthHourlySync() {
     const msToNextHour = 3600000 - (Date.now() % 3600000) + 5000; // +5ש' מרווח ביטחון
     setTimeout(() => {
+        _checkNewDay();
         syncHealthNutrition(false);
         _scheduleHealthHourlySync();
     }, msToNextHour);
@@ -11910,17 +12080,14 @@ function finishCardio() {
 
     state.workoutDurationMins = state.sessionElapsedSecs ? Math.round(state.sessionElapsedSecs / 60) : 0;
     state.archivedTimestamp = state.archivedTimestamp || Date.now();
-    _saveCardioToArchive('');
-    if (typeof FirebaseManager !== 'undefined' && FirebaseManager.isConfigured()) {
-        FirebaseManager.saveArchiveToCloud()
-            .then(ok => notifyCloudSaveFailure(ok, 'archive', 'גיבוי ארכיון'))
-            .catch(() => {});
-    }
+    const saved = _saveCardioToArchive('');
+    if (saved) _backupArchiveQuietly();
     const noteEl = document.getElementById('summary-note');
     if (noteEl) noteEl.value = '';
     navigate('ui-summary');
     buildSummaryUI();
     StorageManager.saveSessionState();
+    if (!saved) _archiveSaveFailed(_retryFinishSave);
 }
 
 // CARDIOSUM-START — בלוק טהור, נבדק ב-test/cardio-archive.test.js (אל תסיר את הסמנים)
@@ -11935,28 +12102,7 @@ function buildCardioArchiveEntry(src) {
     }));
     const workTotalSec = rounds.reduce((s, r) => s + (r.workSec || 0), 0);
     const restTotalSec = rounds.reduce((s, r) => s + (r.restSec || 0), 0);
-    const weekLabel = src.week === 'deload' ? 'Deload' : `Week ${src.week}`;
-    const modeLabel = c.mode === 'open' ? 'רציף' : 'סבבים';
-
-    const lines = [
-        'GYMPRO ELITE SUMMARY',
-        `${src.type} | אירובי (${modeLabel}) | ${weekLabel} | ${src.dateStr} | ${src.duration}m`,
-        ''
-    ];
-    if (src.note) { lines.push(`הערה: ${src.note}`); lines.push(''); }
-    if (c.mode === 'open') {
-        lines.push(`זמן בתנועה: ${_fmtClock(workTotalSec)}${c.targetSec ? ` (יעד ${_fmtClock(c.targetSec)})` : ''}`);
-    } else {
-        lines.push(`סבבים: ${rounds.length}/${c.rounds} · עבודה ${_fmtClock(workTotalSec)} · מנוחה ${_fmtClock(restTotalSec)}`);
-        lines.push(`מתוכנן: ${c.rounds} × ${_fmtClock(c.workSec)} עבודה / ${_fmtClock(c.restSec)} מנוחה`);
-        lines.push('');
-        rounds.forEach(r => {
-            lines.push(`סבב ${r.i}: עבודה ${_fmtClock(r.workSec)}${r.restSec ? ` · מנוחה ${_fmtClock(r.restSec)}` : ''}` +
-                       `${r.skipped ? ' (נקטע)' : ''}${r.combo ? ` | ${r.combo}` : ''}`);
-        });
-    }
-
-    return {
+    const entry = {
         timestamp: src.timestamp,
         date: src.dateStr,
         time: src.timeStr,
@@ -11964,7 +12110,7 @@ function buildCardioArchiveEntry(src) {
         kind: 'cardio',
         week: src.week,
         duration: src.duration,
-        summary: lines.join('\n').trimEnd(),
+        summary: '',
         details: {},
         exOrder: [],
         log: [],
@@ -11981,19 +12127,45 @@ function buildCardioArchiveEntry(src) {
         },
         nutritionalState: src.nutritionalState || null
     };
+    entry.summary = _cardioSummaryText(entry);
+    return entry;
+}
+
+// _cardioSummaryText — הטקסט נבנה מהרשומה עצמה ולא ממצב האימון, ולכן משמש גם עריכת הערה בארכיון.
+// עד v19.23.2 עריכה כזו השאירה רק את שורת הכותרת: הבונה שלה קרא log ו-details, שריקים באירובי.
+function _cardioSummaryText(entry) {
+    const c = entry.cardio || {};
+    const rounds = c.rounds || [];
+    const weekLabel = entry.week === 'deload' ? 'Deload' : `Week ${entry.week}`;
+    const lines = [
+        'GYMPRO ELITE SUMMARY',
+        `${entry.type} | אירובי (${c.mode === 'open' ? 'רציף' : 'סבבים'}) | ${weekLabel} | ${entry.date} | ${entry.duration}m`,
+        ''
+    ];
+    if (entry.note) { lines.push(`הערה: ${entry.note}`); lines.push(''); }
+    if (c.mode === 'open') {
+        lines.push(`זמן בתנועה: ${_fmtClock(c.workTotalSec)}${c.targetSec ? ` (יעד ${_fmtClock(c.targetSec)})` : ''}`);
+    } else {
+        lines.push(`סבבים: ${rounds.length}/${c.roundsPlanned} · עבודה ${_fmtClock(c.workTotalSec)} · מנוחה ${_fmtClock(c.restTotalSec)}`);
+        lines.push(`מתוכנן: ${c.roundsPlanned} × ${_fmtClock(c.workSec)} עבודה / ${_fmtClock(c.restSec)} מנוחה`);
+        lines.push('');
+        rounds.forEach(r => {
+            lines.push(`סבב ${r.i}: עבודה ${_fmtClock(r.workSec)}${r.restSec ? ` · מנוחה ${_fmtClock(r.restSec)}` : ''}` +
+                       `${r.skipped ? ' (נקטע)' : ''}${r.combo ? ` | ${r.combo}` : ''}`);
+        });
+    }
+    return lines.join('\n').trimEnd();
 }
 // CARDIOSUM-END
 
 function _saveCardioToArchive(note) {
-    const c = state.cardio; if (!c) return;
+    const c = state.cardio; if (!c) return false;
     const ts = state.archivedTimestamp || Date.now();
     state.archivedTimestamp = ts;
-    const d = new Date(ts);
+    const stamp = _archiveStamp(ts);
     const prev = StorageManager.getArchive().find(a => a.timestamp === ts);
     const entry = buildCardioArchiveEntry({
-        timestamp: ts,
-        dateStr: d.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' }),
-        timeStr: d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }),
+        timestamp: ts, dateStr: stamp.date, timeStr: stamp.time,
         type: state.type, week: state.week, duration: state.workoutDurationMins || 0,
         note: note || '',
         cardio: Object.assign({}, c, { soundPack: StorageManager.getCardioPrefs().soundPack }),
@@ -12003,13 +12175,9 @@ function _saveCardioToArchive(note) {
     if (prev && prev.watch) entry.watch = prev.watch;
     entry.readiness = _readinessAtSave(ts, prev);
 
-    let saved = StorageManager.updateArchiveEntry(ts, entry);
-    if (!saved) saved = StorageManager.saveToArchive(entry);
-    if (!saved) {
-        showAlert('שגיאה: האימון לא נשמר בארכיון! האחסון המקומי מלא — ייצא גיבוי ופנה מקום, ואז סיים שוב.');
-        return;
-    }
+    if (!_archiveUpsert(ts, entry)) return false;
     haptic('success');
+    return true;
 }
 
 // isCardioSession — האם הסשן הנוכחי הוא אירובי שהסתיים/רץ. משמש את מסך הסיכום.
@@ -12179,9 +12347,7 @@ function _adoptWatchWorkoutAs(rec, planName) {
 function buildCardioSummaryUI(area) {
     const c = state.cardio;
     if (!area || !c) return;
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit' });
-    const timeStr = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    const { date: dateStr, time: timeStr } = _archiveStamp(state.archivedTimestamp || Date.now());
 
     const archiveTs = state.archivedTimestamp;
     const entry = archiveTs ? StorageManager.getArchive().find(a => a.timestamp === archiveTs) : null;
@@ -12225,7 +12391,7 @@ function buildCardioSummaryUI(area) {
         <div id="sum-tab-metrics" class="tab-content active" data-ts="${archiveTs || ''}">${metricsHtml}</div>
         <div id="sum-tab-log" class="tab-content">${logHtml}</div>
 
-        <input type="text" id="summary-note" class="summary-note-input" placeholder="איך היה האימון? (הערה כללית לארכיון)...">
+        ${_summaryNoteHtml(entry)}
         <button id="summary-save-btn" class="btn-main primary-gradient pulse" onclick="copyResult()" style="margin-top:10px;">שמור וסגור</button>
     `;
 

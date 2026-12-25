@@ -25,7 +25,7 @@ function _blTodayStr() { return _blLocalDateStr(new Date()); }
 // שהפילה את *כל* מסך התזונה ואת כרטיסי הבית — פונקציית תצוגה לא מפילה מסך.
 function _blShortDate(d) { const p = String(d || '').split('-'); return p.length === 3 ? `${p[2]}.${p[1]}` : '—'; }          // DD.MM (ציר הגרף)
 function _blListDate(d) { const p = String(d || '').split('-'); return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : '—'; }   // DD.MM.YYYY (לוג השקילות)
-function _blCutoff(days) { return _blLocalDateStr(new Date(Date.now() - days * 86400000)); }
+function _blCutoff(days) { return _addDays(_blTodayStr(), -days); }
 
 // ─── ISO-8601 עם היסט אזור זמן מפורש ─── TZISO-START (נצרך גם ע"י test/iso-jerusalem.test.js)
 // toISOString() פולט UTC ("...Z"). בייצוא המאוחד החותמת נקראה בטעות כשעון קיר
@@ -204,10 +204,11 @@ const _ACTIVITY_MULT = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.7
 const _TDEE_WINDOW = 28;          // ימים אחרונים לחישוב המדידה (יציבות מול רעש מים)
 const _KCAL_PER_KG = 7700;
 
+// חשבון ימים בלוח השנה, לא בכפולות של 24 שעות: ביום המעבר לשעון חורף יש 25 שעות, ו-24 שעות אחרי
+// חצות נחתו שוב באותו יום — היצוא של ה-TDEE נכנס ללולאה אינסופית, וחץ "יום הבא" ביומן נתקע.
 function _addDays(dateStr, n) {
-    const d = new Date(_blDTs(dateStr) + n * 86400000);
-    const p = x => String(x).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    const [y, m, d] = String(dateStr || '').split('-').map(Number);
+    return _blLocalDateStr(new Date(y, m - 1, d + n));
 }
 
 // רגרסיה לינארית — מחזיר {slope, rmse} (slope ביחידת v ליחידת t). points: [{t, v}]
@@ -1075,11 +1076,6 @@ function _sumFoodEntries(entries) {
         a.carbs += Number(e.c) || 0; a.fat += Number(e.f) || 0; return a;
     }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
 }
-function _rowToObj(header, row) {
-    const o = {};
-    (header || []).forEach((h, i) => { o[h || ('col' + i)] = row[i] != null ? row[i] : ''; });
-    return o;
-}
 
 // resetNutritionData — מוחק את כל נתוני התזונה (לאחר אישור). שאיבה מחדש תתחיל מאפס.
 function resetNutritionData() {
@@ -1810,7 +1806,7 @@ function _buildUnifiedSections(r) {
 // ושמות שדות שחוזרים בכל פריט מזון. הדחיסה חסרת-אובדן: מה שמושמט נגזר במלואו מ-log,
 // ונבדק לכל רשומה בנפרד — summary/sets מושמטים רק אם השחזור זהה תו-לתו, אחרת נשארים.
 // _uniDecode הוא המימוש ההפוך (מקור אמת לשחזור). לא נוגע בקבצי המאמן בדרייב.
-// helpers = { setLineText, groupDrops, fmtW, dropArrow } — הפונקציות מ-workout-core.js.
+// helpers = { detailsFromLog, summaryText } — בוני הסיכום מ-workout-core.js (בלוק ARCHIVE-SUMMARY).
 // UNI-COMPACT-START
 const UNI_FORMAT_VERSION = 2;
 const UNI_LOG_COLS = ['exName', 'w', 'r', 'rir'];
@@ -1854,75 +1850,18 @@ function _uniUnrow(row, cols, defaults, decodeExtra) {
     return o;
 }
 
-// details[ex].sets כפי ש-_saveToArchive בונה אותם מה-log (דרופ משורשר לסט האב)
+// details[ex].sets ו-summary נגזרים באותן פונקציות שכותבות אותם (בלוק ARCHIVE-SUMMARY ב-workout-core.js),
+// ולכן שינוי פורמט שם לא יכול להתפצל מכאן.
 function _uniSetsFromLog(log, h) {
-    const map = {};
-    log.forEach(e => {
-        if (e.skip) return;
-        const arr = map[e.exName] || (map[e.exName] = []);
-        const line = h.setLineText(e, null, true);
-        if (e.drop && arr.length) arr[arr.length - 1] += ` ${h.dropArrow} ${line}`;
-        else arr.push(line);
-    });
+    const det = h.detailsFromLog(log).details, map = {};
+    Object.keys(det).forEach(ex => { map[ex] = det[ex].sets; });
     return map;
 }
 
-// summary כפי שהאפליקציה כותבת אותו. tags = מה שבין שם התרגיל ל-" (Vol:" (Main/TM/צד אחד).
-// variant: 'save' = _saveToArchive (סוף אימון); 'edit' = _rebuildArchiveSummary (שמירת עריכה בארכיון) —
-// בלי שורות "הערת תרגיל", בלי "(Skipped)" ובלי שורות לתרגיל שדולג כולו.
+// tags = מה שבין שם התרגיל ל-" (Vol:" (Main/TM/צד אחד).
+// variant 'edit' = רשומה שנערכה בארכיון עד v19.23.2: בלי "הערת תרגיל", "(Skipped)" ותרגילים שדולגו כולם.
 function _uniSummaryFromLog(w, tags, h, variant) {
-    const isEdit = variant === 'edit';
-    const d = new Date(w.timestamp);
-    const wl = w.week === 'deload' ? 'Deload'
-             : (w.type === 'Freestyle' || w.week === 'Freestyle') ? 'Freestyle'
-             : (isEdit && !w.week) ? '' : `Week ${w.week}`;
-    const dStr = `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
-    const lines = ['GYMPRO ELITE SUMMARY', isEdit
-        ? `${w.type}${wl ? ' | ' + wl : ''} | ${dStr} | ${w.duration || 0}m`
-        : `${w.type} | ${wl} | ${dStr} | ${w.duration}m`, ''];
-    if (w.note) { lines.push(`הערה: ${w.note}`); lines.push(''); }
-    const det = w.details || {};
-    const skips = {};
-    w.log.forEach(e => { if (e.skip) skips[e.exName] = (skips[e.exName] || 0) + 1; });
-    const segs = [];
-    w.log.filter(l => !l.skip).forEach(e => {
-        const last = segs[segs.length - 1];
-        if (!e.isCluster) {
-            if (last && last.type === 'normal' && last.exName === e.exName) last.sets.push(e);
-            else segs.push({ type: 'normal', exName: e.exName, sets: [e] });
-        } else if (last && last.type === 'cluster') last.sets.push(e);
-        else segs.push({ type: 'cluster', sets: [e] });
-    });
-    segs.forEach(seg => {
-        if (seg.type === 'normal') {
-            const ex = seg.exName;
-            const vol = det[ex] ? det[ex].vol : 0;
-            const volStr = vol >= 1000 ? (vol / 1000).toFixed(1) + 't' : vol + 'kg';
-            lines.push(`${ex}${(tags && tags[ex]) || ''} (Vol: ${volStr}):`);
-            if (!isEdit && det[ex] && det[ex].note) lines.push(`הערת תרגיל: ${det[ex].note}`);
-            h.groupDrops(seg.sets).forEach(g => lines.push(h.setLineText(g.entry, g.drops, true)));
-            if (!isEdit && skips[ex] > 0) lines.push('(Skipped)');
-            lines.push('');
-        } else {
-            const byRound = {};
-            seg.sets.forEach(e => { const rn = e.round || 1; (byRound[rn] || (byRound[rn] = [])).push(e); });
-            Object.keys(byRound).map(Number).sort((a, b) => a - b).forEach(rn => {
-                lines.push(`Cluster סבב ${rn}:`);
-                byRound[rn].forEach(e => {
-                    const rir = e.rir !== undefined ? e.rir : '—';
-                    lines.push(`  ${e.exName}: ${h.fmtW(e)} x ${e.r} (RIR ${rir})${e.note ? ` | Note: ${e.note}` : ''}`);
-                });
-                lines.push('');
-            });
-        }
-    });
-    const covered = new Set(segs.filter(s => s.type === 'normal').map(s => s.exName));
-    if (!isEdit) (w.exOrder || []).forEach(ex => {
-        if (!covered.has(ex) && skips[ex] > 0 && !segs.some(s => s.sets.some(e => e.exName === ex))) {
-            lines.push(`${ex}: (Skipped)`); lines.push('');
-        }
-    });
-    return lines.join('\n').trimEnd();
+    return h.summaryText(w, ex => (tags && tags[ex]) || '', variant === 'edit');
 }
 
 // תגיות כותרת התרגיל מתוך summary המקורי (המידע היחיד בו שאין לו שדה ברשומה)
@@ -2077,18 +2016,18 @@ const _UNIFIED_COMPACT_README = [
     'כללי רינדור ב-summary: (1) Vol: v>=1000 → (v/1000).toFixed(1)+"t" — עיגול JavaScript, half-up על הערך הבינארי ' +
     '(2250 → "2.3t", לא "2.2t" של round/"%.1f" ב-Python); אחרת v+"kg". ' +
     '(2) תרגיל קלאסטר שכל שורות ה-log שלו skip אינו נכלל בבלוקי "Cluster סבב N", ומופיע כ-"{ex}: (Skipped)" ' +
-    'אחרי כל המקטעים, לפי סדר exOrder (כמו כל תרגיל שדולג כולו). (3) שורת skip בתוך קלאסטר שאינו מדולג כולו — מושמטת מבלוק הסבב. ' +
+    'אחרי כל המקטעים, לפי סדר הופעתו ב-log (כמו כל תרגיל שדולג כולו). (3) שורת skip בתוך קלאסטר שאינו מדולג כולו — מושמטת מבלוק הסבב. ' +
     '(4) הערת תרגיל (details[ex].note) מופיעה כשורה "הערת תרגיל: ..." מיד אחרי כותרת התרגיל.',
-    'summaryVariant:"edit" = הסיכום נבנה מחדש בעריכת ארכיון: בכותרת week חסר מושמט ו-duration חסר = 0, ' +
-    'ואין שורות "הערת תרגיל", "(Skipped)" או "{ex}: (Skipped)". בלי השדה = סיכום מסוף אימון (הכללים למטה).',
+    'summaryVariant:"edit" = הסיכום נבנה מחדש בעריכת ארכיון בגרסה שלפני 19.23.3: ' +
+    'אין בו שורות "הערת תרגיל", "(Skipped)" או "{ex}: (Skipped)". בלי השדה — הכללים למטה במלואם.',
     'גזירת summary (שורות מופרדות ב-\\n, ובסוף trimEnd): "GYMPRO ELITE SUMMARY"; "{type} | {Week N / Deload / Freestyle} | {d.m.yyyy} | {duration}m" ' +
-    '(תאריך מ-timestamp בשעון ישראל, בלי אפסים מובילים); שורה ריקה; אם יש note לאימון — "הערה: {note}" ושורה ריקה. ' +
+    '(תאריך מ-timestamp בשעון ישראל, בלי אפסים מובילים; week חסר מושמט, duration חסר = 0); שורה ריקה; אם יש note לאימון — "הערה: {note}" ושורה ריקה. ' +
     'אחר כך מקטעים לפי סדר log בלי שורות skip: רצף שורות רגילות של אותו תרגיל = מקטע רגיל; רצף שורות isCluster = מקטע קלאסטר. ' +
     'מקטע רגיל: "{ex}{exTags[ex]} (Vol: {V}):" — V = vol/1000 ב-toFixed(1) של JavaScript ו-"t" כש-vol>=1000 ' +
     '(חצי מעוגל כלפי מעלה: 2250 → "2.3t"; לא העיגול הבנקאי של Python round או "%.1f" שנותנים 2.2), אחרת "{vol}kg"; ' +
     'אם יש details[ex].note — "הערת תרגיל: {note}"; שורות הסט כמו ב-sets; "(Skipped)" אם לתרגיל יש שורת skip כלשהי; שורה ריקה. ' +
     'מקטע קלאסטר: לפי round (חסר = 1) בסדר עולה — "Cluster סבב {n}:", לכל שורה "  {ex}: {W} x {r} (RIR {rir})" ' +
-    '(+ " | Note: {note}"), ושורה ריקה. בסוף, אחרי כל המקטעים ובסדר exOrder: כל תרגיל שכל שורותיו skip (גם תרגיל קלאסטר) — ' +
+    '(+ " | Note: {note}"), ושורה ריקה. בסוף, אחרי כל המקטעים ובסדר ההופעה ב-log: כל תרגיל שכל שורותיו skip (גם תרגיל קלאסטר) — ' +
     '"{ex}: (Skipped)" ושורה ריקה. לבסוף summaryFix מחליף שורות לפי אינדקס (0 = השורה הראשונה).'
 ];
 // השורה הראשונה ב-readme — מי שקורא את הקובץ (Claude) נתקל בה לפני כל דאטה
@@ -2123,8 +2062,8 @@ function exportUnifiedData(range) {
     };
     const slug = range === 'custom' ? 'custom' : (range === 'all' ? 'all' : range + 'd');
     // דחיסה חסרת-אובדן + בלי הזחה. בלי פונקציות התיעוד (workout-core) האימונים נשארים מלאים.
-    const _h = (typeof _setLineText === 'function' && typeof _groupSetsWithDrops === 'function')
-        ? { setLineText: _setLineText, groupDrops: _groupSetsWithDrops, fmtW: _fmtW, dropArrow: DROP_ARROW } : null;
+    const _h = (typeof _archiveDetailsFromLog === 'function' && typeof _archiveSummaryText === 'function')
+        ? { detailsFromLog: _archiveDetailsFromLog, summaryText: _archiveSummaryText } : null;
     const blob = new Blob([_uniStringify(_uniCompactPayload(payload, _h))], { type: 'application/json;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2357,7 +2296,6 @@ const _clampZ = z => Math.max(-3, Math.min(3, z));
 // wristTempDev: 3 — Apple כותבת את הדגימה באיחור ולא בכל לילה, ובלי גרירה הכרטיס
 // מציג "—" גם כשיש שורת לילות תקינה מיד לפני. אותה מכניקה בדיוק כמו RHR/HRV.
 const VITAL_CARRY_MAX = { rhr: 3, hrv: 2, respRate: 2, wristTempDev: 3 };
-const RHR_CARRY_MAX_GAP = VITAL_CARRY_MAX.rhr;   // תאימות לאחור
 
 // _carriedVital — ערך המדד: של הלילה עצמו אם תקין, אחרת התקין האחרון בטווח המותר.
 // מחזיר {v, carried, gap} — carried=true כשהערך גרור, gap=מרחק בלילות (1 = מאתמול).
@@ -2378,12 +2316,6 @@ function _carriedVital(nights, idx, key) {
         if (_validVital(key, v)) return { v, carried: true, gap: idx - i };
     }
     return { v: null, carried: false, gap: 0 };
-}
-
-// _carriedRHR — wrapper לתאימות (הציון משתמש בערך בלבד, לא באובייקט)
-function _carriedRHR(nights, idx) {
-    const c = _carriedVital(nights, idx, 'rhr');
-    return c.v != null ? c.v : (nights[idx] && nights[idx].rhr);
 }
 
 /* ═══ קיבוע ויטלי הבוקר ══════════════════════════════════════════════════════
@@ -2808,7 +2740,7 @@ function openSleepManual(date) {
     const add = Math.round(Number(night.manualAddMin) || 0);
     const stages = (night.coreMin || 0) + (night.deepMin || 0) + (night.remMin || 0);
     const apple = night.asleepMin > 0 ? night.asleepMin : stages;
-    const [y, m, d] = date.split('-');
+    const [, m, d] = date.split('-');
     document.getElementById('slm-sub').textContent = `${d}.${m} · לפי אפל: ${apple > 0 ? _slFmtDur(apple) : '—'}`;
     document.getElementById('slm-h').value = add ? Math.floor(add / 60) : '';
     document.getElementById('slm-m').value = add ? add % 60 : '';

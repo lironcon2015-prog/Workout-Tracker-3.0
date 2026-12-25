@@ -32,7 +32,7 @@
 
 ## עקרון-על: מיזוג שכבות + invariants לאי-רגרסיה
 כל מקור חדש = שכבה ב-`Promise.allSettled` + try/catch + timeout (תבנית `_fdFetch`, `food-logic.js:196`).
-כשל מקור חדש **לעולם** לא דורס תוצאה קיימת. AI נשאר **אחרון**. Dedup לפי ברקוד→שם מנורמל (`_fdNorm`/`_fdTokenMatch`).
+כשל מקור חדש **לעולם** לא דורס תוצאה קיימת. AI נשאר **אחרון**. Dedup לפי ברקוד→שם מנורמל (`_fdNorm`/`_fdScore`).
 
 | צינור | סדר עדיפות (גבוה→נמוך) |
 |------|------------------------|
@@ -50,7 +50,7 @@
 ## שלב 1 — צמ"ת (משרד הבריאות) · גנריים מדויקים 🥇
 - **ETL חד-פעמי (Node, offline):** המאגר הלאומי → `data/tzameret-foods.json`: `{id, name_he, synonyms[], per100:{kcal,p,c,f}, serving?}`.
 - **טעינה עצלה** כמו ZXing: לא pre-cache; נטען בחיפוש ראשון, נשמר בזיכרון + **SW runtime-cache** — לשכפל את כלל `/vendor/` (`sw.js:88-103`) לכלל `/data/`.
-- שילוב: `_tzametMatches(q)` (תבנית `_fdBasicMatches`/`_fdTokenMatch`) בשכבה המיידית, **אחרי BASIC לפני OFF**; גובר על fallback ה-AI לגנריים.
+- שילוב: `_tzametMatches(q)` (תבנית `_fdBasicMatches`/`_fdScore`) בשכבה המיידית, **אחרי BASIC לפני OFF**; גובר על fallback ה-AI לגנריים.
 - **קבצים:** `data/tzameret-foods.json` (חדש), `food-logic.js`, `sw.js`, `docs/etl-tzameret.md`.
 - ⚠️ **חסמי כניסה:** (א) **השגת הדאטה** — מאגר צמ"ת (רשת מוגבלת בסביבה זו; אולי דרך npm/קובץ שתספק). (ב) **רישוי** — לאמת לפני bundling.
 

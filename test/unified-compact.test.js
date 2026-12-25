@@ -8,28 +8,18 @@
  * הבדיקה מוודאת ש-_uniDecode(_uniCompactPayload(x)) מחזיר את x בדיוק, שסיכום
  * שאינו נגזר נשאר מלא, ושהדחיסה באמת מקטינה.
  * ==========================================================================*/
-const fs = require('fs');
-const path = require('path');
+const { read, fns, block: blockOf } = require('./helpers/source');
 
-const root = path.join(__dirname, '..');
-const bl = fs.readFileSync(path.join(root, 'bodylog-logic.js'), 'utf8');
-const block = bl.split('UNI-COMPACT-START')[1]?.split('UNI-COMPACT-END')[0];
+const block = blockOf(read('bodylog-logic.js'), 'UNI-COMPACT');
 if (!block) { console.error('✗ בלוק UNI-COMPACT לא נמצא ב-bodylog-logic.js'); process.exit(1); }
 
-// פונקציות התיעוד האמיתיות מ-workout-core.js (לא העתקה) — חילוץ לפי סוגריים
-const core = fs.readFileSync(path.join(root, 'workout-core.js'), 'utf8');
-function fnSrc(name) {
-    const i = core.indexOf('function ' + name + '(');
-    if (i < 0) throw new Error('missing ' + name);
-    for (let k = core.indexOf('{', i), dep = 0; k < core.length; k++) {
-        if (core[k] === '{') dep++;
-        else if (core[k] === '}' && !--dep) return core.slice(i, k + 1);
-    }
-}
+// פונקציות התיעוד האמיתיות מ-workout-core.js (לא העתקה)
+const core = read('workout-core.js');
 const arrow = core.match(/const DROP_ARROW = '([^']+)'/)[1];
-const api = new Function(`const DROP_ARROW = '${arrow}';\n` +
-    ['_fmtW', '_groupSetsWithDrops', '_setLineText'].map(fnSrc).join('\n') + block +
-    '\nreturn { _uniStringify, _uniCompactPayload, _uniDecode, _uniCanon, h: { setLineText: _setLineText, groupDrops: _groupSetsWithDrops, fmtW: _fmtW, dropArrow: DROP_ARROW } };')();
+const LOG_FNS = `const DROP_ARROW = '${arrow}', PLATE_KG = 2.5; const isUnilateral = n => n === 'Leg Curl';\n` +
+    fns(core, ['_fmtW', '_groupSetsWithDrops', '_setLineText', '_setStrVol', '_setStrVolOne', '_archiveDetailsFromLog', '_archiveSummaryText']);
+const api = new Function(LOG_FNS + block +
+    '\nreturn { _uniStringify, _uniCompactPayload, _uniDecode, _uniCanon, h: { detailsFromLog: _archiveDetailsFromLog, summaryText: _archiveSummaryText } };')();
 const { _uniStringify, _uniCompactPayload, _uniDecode, _uniCanon, h } = api;
 
 let failed = 0;
@@ -137,26 +127,23 @@ ok(_uniCanon(noH.workouts) === _uniCanon(orig.workouts) && _uniCanon(_uniDecode(
 const before = JSON.stringify(orig, null, 2).length, after = JSON.stringify(compact).length;
 ok(after < before * 0.5, `הקובץ קטן ביותר מחצי (${before} → ${after})`);
 
-// ── זיהוי סטייה: הסיכום האמיתי של _saveToArchive חייב להיגזר ב-_uniSummaryFromLog ──
-// הבלוק ARCHIVE-SUMMARY רץ כמו שהוא, עם state מדומה. אם הפורמט שם השתנה —
-// כאן זה נכשל, במקום שהקובץ המאוחד יגדל בשקט.
-const arch = core.split('ARCHIVE-SUMMARY-START')[1]?.split('ARCHIVE-SUMMARY-END')[0];
-if (!arch) { console.error('✗ בלוק ARCHIVE-SUMMARY לא נמצא ב-workout-core.js'); process.exit(1); }
-const runArchive = new Function('state', 'dateStr', 'note',
-    `const DROP_ARROW = '${arrow}'; const PLATE_KG = 2.5;\n` +
-    ['_fmtW', '_groupSetsWithDrops', '_setLineText', '_setStrVol', '_setStrVolOne'].map(fnSrc).join('\n') +
-    "\nconst isUnilateral = n => n === 'Leg Curl'; const _displayTM = n => n === 'Bench Press' ? 100 : null;\n" +
-    arch.replace(/^[^\n]*\n/, '') + '\nreturn { summary: summaryLines.join("\\n").trimEnd(), details, exOrder };');
-const d0 = new Date(ts);
+// ── הסיכום האמיתי של _saveToArchive חייב להיגזר במלואו, אחרת הקובץ המאוחד יגדל בשקט ──
+const runArchive = (state, note) => {
+    let saved = null;
+    const SM = { getArchive: () => [], saveToArchive: e => { saved = e; return true; }, getNutritionalState: () => null };
+    new Function('state', 'note', 'StorageManager', LOG_FNS +
+        "\nlet _coachSummaryText = null; const _displayTM = n => n === 'Bench Press' ? 100 : null, _readinessAtSave = () => null, haptic = () => {};\n" +
+        fns(core, ['_tmDerivedTag', '_archiveStamp', '_archiveUpsert', '_existingAiSummary', '_saveToArchive']) + '\n_saveToArchive(note);')(state, note, SM);
+    return { summary: saved.summary, details: saved.details, exOrder: saved.exOrder };
+};
 const fromApp = runArchive({
-    log: log.map(e => Object.assign({}, e)), type: 'חזה - גב', week: 3, isFreestyle: false, workoutDurationMins: 67,
+    log: log.map(e => Object.assign({}, e)), type: 'חזה - גב', week: 3, workoutDurationMins: 67, archivedTimestamp: ts,
     exNotes: { 'Bench Press': 'אחיזה רחבה' }, workouts: { 'חזה - גב': [{ name: 'Bench Press', isMain: true }] }
-}, `${d0.getDate()}.${d0.getMonth() + 1}.${d0.getFullYear()}`, 'יום טוב');
+}, 'יום טוב');
 const appEntry = Object.assign({}, strength, fromApp, { timestamp: ts + 10 });
 const cApp = JSON.parse(JSON.stringify(_uniCompactPayload({ workouts: [appEntry], nutrition_detailed: [] }, h))).workouts[0];
 const appOk = !('summary' in cApp) && !cApp.summaryFix && Object.values(cApp.details).every(x => !('sets' in x));
 ok(appOk, 'הסיכום ש-_saveToArchive כותב נגזר במלואו (summary + details.sets מושמטים)');
-if (!appOk) console.error('  ← פורמט הסיכום ב-_saveToArchive (workout-core.js) השתנה. עדכן את _uniSummaryFromLog / _uniSetsFromLog ב-bodylog-logic.js.');
 ok(_uniCanon(_uniDecode({ format: { version: 2 }, workouts: [cApp], nutrition_detailed: [] }, h).workouts[0]) === _uniCanon(appEntry),
    'אימון מ-_saveToArchive חוזר זהה בפענוח');
 
@@ -172,9 +159,9 @@ const log2 = [
     L('Leg Curl', 30, 10, '2')
 ];
 const fromApp2 = runArchive({
-    log: log2.map(e => Object.assign({}, e)), type: 'רגליים', week: 2, isFreestyle: false, workoutDurationMins: 50,
+    log: log2.map(e => Object.assign({}, e)), type: 'רגליים', week: 2, workoutDurationMins: 50, archivedTimestamp: ts + 20,
     exNotes: { 'Squat': 'עומק מלא' }, workouts: {}
-}, `${d0.getDate()}.${d0.getMonth() + 1}.${d0.getFullYear()}`, '');
+}, '');
 const s2 = fromApp2.summary.split('\n');
 ok(s2.includes('Rear Delt: (Skipped)') && !s2.some(l => l.includes('  Rear Delt:')), 'קלאסטר שדולג כולו: "{ex}: (Skipped)" ולא בבלוק הסבב');
 ok(s2.filter(l => l.startsWith('  Y Raises:')).length === 1, 'skip בתוך קלאסטר — מושמט מבלוק הסבב');
@@ -192,25 +179,26 @@ const cV = JSON.parse(JSON.stringify(_uniCompactPayload({ workouts: [vol2250], n
 ok(!('summary' in cV) && !cV.summaryFix, 'Vol 2250 נגזר כ-"2.3t"');
 
 // ── סיכום שנבנה מחדש בעריכת ארכיון (_rebuildArchiveSummary) — הגרסה האמיתית מ-archive-logic.js ──
-const archSrc = fs.readFileSync(path.join(root, 'archive-logic.js'), 'utf8');
-function fnFrom(src, name) {
-    const i = src.indexOf('function ' + name + '(');
-    if (i < 0) throw new Error('missing ' + name);
-    for (let k = src.indexOf('{', i), dep = 0; k < src.length; k++) {
-        if (src[k] === '{') dep++;
-        else if (src[k] === '}' && !--dep) return src.slice(i, k + 1);
-    }
-}
-const rebuild = new Function(`const DROP_ARROW = '${arrow}';\n` +
-    ['_fmtW', '_groupSetsWithDrops', '_setLineText'].map(fnSrc).join('\n') +
-    "\nconst isUnilateral = n => n === 'Leg Curl';\n" + fnFrom(archSrc, '_rebuildArchiveSummary') + '\nreturn _rebuildArchiveSummary;')();
+const rebuild = new Function(LOG_FNS + '\n' + fns(read('archive-logic.js'), ['isCardioEntry', '_rebuildArchiveSummary']) + '\nreturn _rebuildArchiveSummary;')();
+const compact1 = w => JSON.parse(JSON.stringify(_uniCompactPayload({ workouts: [w], nutrition_detailed: [] }, h))).workouts[0];
+const decode1 = c => _uniDecode({ format: { version: 2 }, workouts: [c], nutrition_detailed: [] }, h).workouts[0];
 const edited2 = Object.assign({}, app2, { timestamp: ts + 22, note: 'נערך' });
 edited2.summary = rebuild(edited2);
-const cEd = JSON.parse(JSON.stringify(_uniCompactPayload({ workouts: [edited2], nutrition_detailed: [] }, h))).workouts[0];
-const edOk = !('summary' in cEd) && cEd.summaryVariant === 'edit' && !cEd.summaryFix;
-ok(edOk, 'סיכום מעריכת ארכיון נגזר (summaryVariant=edit)');
-if (!edOk) console.error('  ← פורמט _rebuildArchiveSummary (archive-logic.js) השתנה. עדכן את variant "edit" ב-_uniSummaryFromLog.');
-ok(_uniCanon(_uniDecode({ format: { version: 2 }, workouts: [cEd], nutrition_detailed: [] }, h).workouts[0]) === _uniCanon(edited2), 'סיכום מעריכה חוזר זהה בפענוח');
+const cEd = compact1(edited2);
+ok(!('summary' in cEd) && !cEd.summaryVariant && !cEd.summaryFix, 'סיכום מעריכת ארכיון נגזר כמו סיכום מסוף אימון');
+ok(_uniCanon(decode1(cEd)) === _uniCanon(edited2), 'וחוזר זהה בפענוח');
+
+// רשומה שנערכה עד v19.23.2: בלי הערות תרגיל ובלי Skipped. הטקסט כאן הוא פלט אמיתי של הקוד הישן
+const oldEdit = Object.assign({}, app2, { timestamp: ts + 23, note: 'נערך', summary: [
+    'GYMPRO ELITE SUMMARY', 'רגליים | Week 2 | 14.11.2026 | 50m', '', 'הערה: נערך', '',
+    'Squat (Vol: 625kg):', '125kg x 5 (RIR 2)', '',
+    'Cluster סבב 1:', '  Pull Ups: BW x 12 (RIR 3)', '  Y Raises: 9kg x 12 (RIR 1.5)', '',
+    'Cluster סבב 2:', '  Pull Ups: BW x 10 (RIR 3)', '',
+    'Leg Curl (צד אחד) (Vol: 600kg):', '30kg x 10 (RIR 2)'
+].join('\n') });
+const cOld = compact1(oldEdit);
+ok(!('summary' in cOld) && cOld.summaryVariant === 'edit' && !cOld.summaryFix, 'עריכה מגרסה ישנה עדיין נגזרת (summaryVariant=edit)', JSON.stringify(cOld));
+ok(_uniCanon(decode1(cOld)) === _uniCanon(oldEdit), 'וחוזרת זהה בפענוח');
 
 // ── פלט מרובה שורות: JSON תקין, מפתח top-level ורשומה בשורה משלהם ──
 const text = _uniStringify(_uniCompactPayload(payload, h));

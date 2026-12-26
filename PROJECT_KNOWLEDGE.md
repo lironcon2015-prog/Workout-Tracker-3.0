@@ -4,7 +4,10 @@
 
 ---
 
-## גרסה נוכחית: 19.23.5
+## גרסה נוכחית: 19.23.6
+
+### v19.23.6 — הוספת תרגיל לפני סבב
+`#btn-cluster-add` במסך המבוא מפעיל את `interruptWorkout`, שיוצא ממצב הסבב. `showConfirmScreen` על פריט סבב בלי `clusterMode` עובר ל-`checkFlow`, שפותח אותו מחדש. מוצג רק לפני סבב 1 של סבב מהתוכנית.
 
 ### v19.23.5 — הנתונים הגדולים עברו ל-IndexedDB
 תקרת localStorage ב-Safari (כ-5MB, קבועה) התמלאה אצל המשתמש. `BigStore` (storage.js, סמני `BIGSTORE`) מחזיק ב-DB `gympro-data`

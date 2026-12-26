@@ -2812,6 +2812,8 @@ function showConfirmScreen(forceExName = null) {
 
         document.querySelector('.secondary-buttons-grid').style.display = 'none';
         document.getElementById('btn-skip-cluster').style.display = 'block';
+        // רק לפני הסבב הראשון של סבב מהתוכנית: אחרי התוספת הסבב נבנה מחדש מהתוכנית (checkFlow)
+        document.getElementById('btn-cluster-add').style.display = (state.clusterRound === 1 && !state.isExtraPhase) ? 'block' : 'none';
         navigate('ui-confirm');
         StorageManager.saveSessionState();
         return;
@@ -2819,6 +2821,7 @@ function showConfirmScreen(forceExName = null) {
 
     document.querySelector('.secondary-buttons-grid').style.display = 'grid';
     document.getElementById('btn-skip-cluster').style.display = 'none';
+    document.getElementById('btn-cluster-add').style.display = 'none';
 
     let exName = forceExName;
     let currentPlanItem = null;
@@ -2830,7 +2833,8 @@ function showConfirmScreen(forceExName = null) {
             currentPlanItem = (state.workouts[state.type] || [])[state.exIdx];
         }
         // exIdx מחוץ לטווח (חזרה ממסך "להוסיף תרגילים?") — לא לקרוס על .name
-        if (!currentPlanItem) { checkFlow(); return; }
+        // סבב שעוד לא נפתח (חזרה מתרגיל שהוסף לפניו) — checkFlow פותח אותו
+        if (!currentPlanItem || (currentPlanItem.type === 'cluster' && !state.clusterMode)) { checkFlow(); return; }
         exName = currentPlanItem.name;
     }
 
@@ -5008,6 +5012,8 @@ function addExtraSet() {
 // ─── INTERRUPTION / EXTRA PHASE ────────────────────────────────────────────
 
 function interruptWorkout() {
+    // לפני סבב: התרגיל הנוסף הוא תרגיל רגיל. exIdx עדיין על הסבב, ולכן הוא הבא אחריו
+    state.clusterMode = false; state.activeCluster = null;
     state.isInterruption = true;
     if (typeof updateVariationUI === 'function') updateVariationUI();
     if (typeof renderFreestyleChips === 'function') renderFreestyleChips();

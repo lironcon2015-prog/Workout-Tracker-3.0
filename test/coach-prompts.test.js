@@ -16,6 +16,7 @@
  * ==========================================================================*/
 const fs = require('fs');
 const path = require('path');
+const { fn } = require('./helpers/source');
 
 const root = path.join(__dirname, '..');
 const SRC = {
@@ -75,20 +76,22 @@ const diff = (a, b) => [...a].filter(x => !b.has(x));
 
 // ── התבניות בעלות השם + קריאות המילוי שלהן ──────────────────────────
 const TPLS = [
-    ['COACH_SET_REC_TPL', 'workout-core.js', 'workout-core.js'],
-    ['COACH_REFINE_TPL', 'workout-core.js', 'workout-core.js'],
-    ['COACH_MEMORY_TPL', 'workout-core.js', 'workout-core.js'],
-    ['COACH_PLATEAU_TPL', 'archive-logic.js', 'archive-logic.js']
+    ['COACH_SET_REC_TPL', 'workout-core.js', 'workout-core.js', 'setRec'],
+    ['COACH_REFINE_TPL', 'workout-core.js', 'workout-core.js', 'refine'],
+    ['COACH_MEMORY_TPL', 'workout-core.js', 'workout-core.js', 'memory'],
+    ['COACH_PLATEAU_TPL', 'archive-logic.js', 'archive-logic.js', 'plateau']
 ];
 
-for (const [name, tplFile, callFile] of TPLS) {
+const getter = fn(SRC['workout-core.js'], '_coachPromptDefault');
+for (const [name, tplFile, callFile, id] of TPLS) {
+    chk(new RegExp(`case '${id}':\\s+return ${name};`).test(getter), `${id} — ברירת המחדל היא ${name}`);
     const tpl = constLiteral(SRC[tplFile], name);
     if (!tpl) { chk(false, `${name} — הקבוע לא נמצא ב-${tplFile}`); continue; }
 
     chk(!/\$\{/.test(tpl), `${name} — אין ${'${...}'} שנשאר בתבנית הסטטית`);
 
     const have = placeholders(tpl);
-    const sent = fillKeys(SRC[callFile], name);
+    const sent = fillKeys(SRC[callFile], `_coachTpl('${id}')`);
     if (!sent) { chk(false, `${name} — לא נמצאה קריאת _fillTemplate ב-${callFile}`); continue; }
 
     chk(setEq(have, sent), `${name} — כל placeholder ממולא וכל מפתח מגיע ליעד`,
@@ -105,13 +108,23 @@ if (chat) {
     chk(!/\$\{/.test(chat), 'COACH_CHAT_INSTRUCTIONS — בלי ${...}');
     chk(chat.includes('buildSystemPrompt') === false, 'COACH_CHAT_INSTRUCTIONS — מכיל טקסט בלבד');
 }
-chk(/let prompt = COACH_CHAT_INSTRUCTIONS;/.test(SRC['workout-core.js']),
-    'buildSystemPrompt משתמש בקבוע ולא ב-literal משוכפל');
+chk(/let prompt = _coachTpl\('chat'\);/.test(SRC['workout-core.js']) && /case 'chat':\s+return COACH_CHAT_INSTRUCTIONS;/.test(getter),
+    'buildSystemPrompt קורא את הנוסח שבשימוש, וברירת המחדל היא הקבוע');
+chk(/const reliability = _coachTpl\('reliability'\);/.test(SRC['workout-core.js']) && /return StorageManager\.COACH_RELIABILITY_BLOCK;/.test(getter),
+    'בלוק האמינות עובר באותו מסלול');
+
+// קריאה ישירה לקבוע הייתה מתעלמת בשקט מהנוסח של המשתמש
+const direct = Object.values(SRC).join('\n').replace(getter, '').split('\n')
+    .filter(l => /\bCOACH_(SET_REC_TPL|REFINE_TPL|MEMORY_TPL|PLATEAU_TPL|CHAT_INSTRUCTIONS)\b/.test(l) && !/^const |^\s*\/\/|source:/.test(l));
+chk(!direct.length, 'אף מקום לא קורא קבוע של פרומפט ישירות', direct.join(' | '));
+// רשימת השדות שההדבקה מתירה חייבת להיות מה שבונה הסיכום באמת ממלא
+const allowed = (SRC['workout-core.js'].match(/const COACH_SUMMARY_FIELDS = \[([\s\S]*?)\]/) || ['', ''])[1].match(/\w+/g) || [];
 
 // ── שלושת פרומפטי הסיכום (ניתנים לעריכה) מול המפתחות ש-_buildCoachSummaryPrompt שולח
 const summarySent = fillKeys(SRC['workout-core.js'], 'template');
 chk(!!summarySent, '_buildCoachSummaryPrompt — נמצאה קריאת המילוי');
 if (summarySent) {
+    chk(setEq(new Set(allowed), summarySent), 'COACH_SUMMARY_FIELDS תואם את השדות שבונה הסיכום שולח');
     const defaults = SRC['storage.js'].slice(SRC['storage.js'].indexOf('COACH_PROMPT_DEFAULTS:'));
     ['workout', 'week', 'block'].forEach(scope => {
         const i = defaults.indexOf(scope + ':');
@@ -139,13 +152,13 @@ const wcSrc = SRC['workout-core.js'];
 // ── ספר הפרומפטים — כל 9 הסוגים רשומים, ולכל אחד כותרת ומקור ────────
 const book = SRC['workout-core.js'].slice(
     SRC['workout-core.js'].indexOf('function coachPromptBook()'),
-    SRC['workout-core.js'].indexOf('function copyAllCoachPrompts()'));
+    SRC['workout-core.js'].indexOf('function copyAllCoachPrompts('));
 const titles = (book.match(/^\s+title:/gm) || []).length;
 chk(titles === 9, 'coachPromptBook — 9 פרומפטים רשומים', String(titles));
 chk((book.match(/^\s+source:/gm) || []).length === titles, 'לכל פרומפט בספר יש שדה מקור');
 chk((book.match(/^\s+when:/gm) || []).length === titles, 'לכל פרומפט בספר יש הסבר מתי הוא נשלח');
-['COACH_CHAT_INSTRUCTIONS', 'COACH_REFINE_TPL', 'COACH_SET_REC_TPL', 'COACH_MEMORY_TPL', 'COACH_PLATEAU_TPL',
- 'COACH_RELIABILITY_BLOCK', "getCoachPrompt('workout')", "getCoachPrompt('week')", "getCoachPrompt('block')"]
+["_coachTpl('chat')", "_coachTpl('refine')", "_coachTpl('setRec')", "_coachTpl('memory')", "_coachTpl('plateau')",
+ "_coachTpl('reliability')", "getCoachPrompt('workout')", "getCoachPrompt('week')", "getCoachPrompt('block')"]
     .forEach(ref => chk(book.includes(ref), `הספר מצטט את ${ref} ולא עותק שלו`));
 
 console.log(fail ? `\n${fail} בדיקות נכשלו` : '\nהכל עבר');

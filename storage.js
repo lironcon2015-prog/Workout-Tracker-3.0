@@ -2658,11 +2658,7 @@ const StorageManager = {
     },
 
     saveCoachPrompts(obj) {
-        this.saveData(this.KEY_COACH_PROMPTS, obj || {});
-    },
-
-    resetCoachPrompts() {
-        localStorage.removeItem(this.KEY_COACH_PROMPTS);
+        return this.saveData(this.KEY_COACH_PROMPTS, obj || {});
     },
 
     getAIHistory() {

@@ -53,6 +53,7 @@ function device({ api = () => reply('זיכרון חדש'), cloud = makeCloud() 
         const _aiDiagWrap = (o, f, run) => run(null), _aiDiagTry = () => 0, _aiDiagAttempt = () => {};
         ${['_aiNetFail', '_callGeminiOneShot', '_callGeminiOneShotCore', '_fillTemplate'].map(whole).join('\n')}
         ${TPL}
+        const _coachTpl = () => COACH_MEMORY_TPL;
         let aiChatHistory = [];
         ${MEM}
         ${OPEN}

@@ -3860,7 +3860,7 @@ function _buildRecommendationPrompt(exName) {
     });
     if (!history) history = '  (אין נתונים קודמים)\n';
 
-    return _fillTemplate(COACH_SET_REC_TPL, {
+    return _fillTemplate(_coachTpl('setRec'), {
         nutrition: nutri,
         exName,
         setNumber: currentSetN,
@@ -6339,6 +6339,140 @@ function _fillTemplate(tpl, map) {
     return out;
 }
 
+// COACHPASTE-START — בלוק טהור, נבדק ב-test/coach-paste.test.js (אל תסיר את הסמנים)
+// נוסח מותאם לכל אחד מ-9 הפרומפטים. האחסון (gympro_coach_prompts) שומר רק מה ששונה מברירת המחדל:
+// { workout: 'טקסט', chat: 'טקסט', _base: { chat: 'hash' } } — _base הוא ברירת המחדל שממנה נערך הנוסח,
+// כדי לדעת שגרסה חדשה עדכנה אותה מאז.
+const COACH_PROMPT_IDS = ['chat', 'reliability', 'workout', 'week', 'block', 'refine', 'setRec', 'memory', 'plateau'];
+const COACH_SUMMARY_IDS = ['workout', 'week', 'block'];
+// השדות ש-_buildCoachSummaryPrompt ממלא
+const COACH_SUMMARY_FIELDS = ['reliability', 'workoutText', 'nutrition', 'persona', 'recentWorkouts', 'exerciseHistory',
+    'weekWorkouts', 'parallelWorkout', 'parallelMainLifts', 'blockWorkouts', 'analytics', 'recovery', 'memoryBox'];
+// מה שהקוד חייב למצוא בנוסח. has — מחרוזות פורמט שהקוד מפענח בתשובת המודל.
+const COACH_PROMPT_NEEDS = {
+    chat:    { has: ['<propose-memory category="', '</propose-memory>', '<propose-food name="'] },
+    workout: { fields: ['reliability', 'workoutText', 'nutrition'] },
+    week:    { fields: ['reliability', 'workoutText', 'nutrition', 'weekWorkouts'] },
+    block:   { fields: ['reliability', 'workoutText', 'nutrition', 'blockWorkouts'] },
+    refine:  { fields: ['prevSummary', 'workoutText', 'nutrition', 'note'] },
+    setRec:  { fields: ['nutrition', 'exName', 'targetReps', 'targetRIR', 'history'], has: ['JSON', '"w"', '"r"', '"rir"', '"reason"'] },
+    memory:  { fields: ['existingMemory', 'conversation'] },
+    plateau: { fields: ['exName', 'status', 'nutrition', 'e1rmHistory'] }
+};
+const COACH_TPL_OPEN = '--- התבנית ---', COACH_TPL_CLOSE = '--- סוף התבנית ---',
+      COACH_LIVE_OPEN = '--- הפרומפט המוגמר (הנתונים שלך) ---', COACH_STATIC_NOTE = '(פרומפט סטטי';
+
+const _coachPh = t => [...new Set((String(t).match(/\{[A-Za-z]\w*\}/g) || []).map(x => x.slice(1, -1)))];
+
+function _coachHash(t) {
+    let h = 5381; t = String(t).trim();
+    for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+}
+
+// '' = תקין. אחרת הסיבה: כל אחת מאלה הייתה נכשלת בשקט מול המודל.
+function _coachPromptProblem(id, text, def) {
+    text = String(text || '').trim();
+    if (!text) return 'התבנית ריקה';
+    if (text.startsWith('(קריאת התבנית נכשלה')) return 'ההעתקה המקורית נכשלה בפרומפט הזה';
+    const need = COACH_PROMPT_NEEDS[id] || {}, have = _coachPh(text);
+    const known = COACH_SUMMARY_IDS.includes(id) ? COACH_SUMMARY_FIELDS : _coachPh(def);
+    const unknown = have.filter(k => !known.includes(k));
+    if (unknown.length) return 'שדה לא מוכר: ' + unknown.map(k => `{${k}}`).join(', ');
+    const missing = (need.fields || []).filter(k => !have.includes(k));
+    if (missing.length) return 'חסר שדה חובה: ' + missing.map(k => `{${k}}`).join(', ');
+    const fmt = (need.has || []).filter(x => !text.includes(x));
+    if (fmt.length) return 'חסר פורמט שהאפליקציה מפענחת: ' + fmt.join(' ');
+    return '';
+}
+
+// הנוסח שבשימוש. נוסח שמור שאינו תקין מול הגרסה הנוכחית לא נשלח — מצבו מוצג במסך הפרומפטים.
+// שלושת הסיכומים נשלחים כפי שנשמרו, כמו תמיד: להם יש צירוף מקטעים חסרים בסוף.
+function _coachPromptEffective(id, stored, def) {
+    const s = stored && typeof stored[id] === 'string' ? stored[id].trim() : '';
+    if (!s || s === String(def).trim()) return def;
+    if (!COACH_SUMMARY_IDS.includes(id) && _coachPromptProblem(id, s, def)) return def;
+    return s + (String(def).match(/\s*$/) || [''])[0];
+}
+
+function _coachPromptStatus(id, stored, def) {
+    const s = stored && typeof stored[id] === 'string' ? stored[id].trim() : '';
+    if (!s || s === String(def).trim()) return { custom: false, text: 'ברירת מחדל' };
+    const problem = _coachPromptProblem(id, s, def);
+    if (problem) return { custom: true, problem, text: (COACH_SUMMARY_IDS.includes(id) ? 'נוסח שלך · ' : 'הנוסח שלך לא בשימוש · ') + problem };
+    const base = stored._base && stored._base[id];
+    return { custom: true, text: base && base !== _coachHash(def) ? 'נוסח שלך · יש נוסח ברירת מחדל מעודכן' : 'נוסח שלך' };
+}
+
+// patch: { id: טקסט } — ריק או זהה לברירת המחדל מוחק את הנוסח המותאם
+function _coachPromptsMerge(stored, patch, defs) {
+    const out = Object.assign({}, stored), base = Object.assign({}, out._base);
+    Object.keys(patch).forEach(id => {
+        const t = String(patch[id] || '').trim();
+        if (!t || t === String(defs[id]).trim()) { delete out[id]; delete base[id]; return; }
+        if (t !== String(out[id] || '').trim()) { out[id] = t; base[id] = _coachHash(defs[id]); }
+    });
+    out._base = base;
+    return out;
+}
+
+// מפרק טקסט שהועתק מהמסך: [{ title, text } | { title, why }]. הפרומפט המוגמר (נתונים אישיים) לא נקרא.
+function _coachPasteParse(raw) {
+    const lines = String(raw || '').replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '').split(/\r\n?|\n/);
+    const isRule = l => /^\s*═{8,}\s*$/.test(l || '');
+    const heads = [];
+    for (let i = 0; i + 2 < lines.length; i++) {
+        const m = isRule(lines[i]) && isRule(lines[i + 2]) && lines[i + 1].match(/^\s*\d+\.\s*(.+?)\s*$/);
+        if (m) heads.push({ title: m[1], from: i + 3, at: i });
+    }
+    return heads.map((h, k) => {
+        const body = lines.slice(h.from, heads[k + 1] ? heads[k + 1].at : lines.length);
+        const a = body.findIndex(l => l.trim() === COACH_TPL_OPEN);
+        if (a < 0) return { title: h.title, why: `חסרה השורה "${COACH_TPL_OPEN}"` };
+        const rest = body.slice(a + 1);
+        const z = rest.findIndex(l => [COACH_TPL_CLOSE, COACH_LIVE_OPEN].includes(l.trim()) || l.trim().startsWith(COACH_STATIC_NOTE));
+        // בפרומפט האחרון אין כותרת אחריו שתעיד שהטקסט שלם
+        if (z < 0 && !heads[k + 1]) return { title: h.title, why: `חסרה השורה "${COACH_TPL_CLOSE}" — ייתכן שהטקסט נקטע` };
+        return { title: h.title, text: (z < 0 ? rest : rest.slice(0, z)).join('\n').trim() };
+    });
+}
+
+// book: [{ id, title, def, cur }] → [{ id, title, state: 'change'|'same'|'blocked', why, text }]
+function _coachPastePlan(raw, book) {
+    const parsed = _coachPasteParse(raw);
+    return parsed.map(p => {
+        const b = book.find(x => x.title === p.title);
+        const res = { id: b && b.id, title: p.title, text: p.text };
+        const block = why => Object.assign(res, { state: 'blocked', why });
+        if (!b) return block('כותרת לא מוכרת');
+        if (p.why) return block(p.why);
+        if (parsed.filter(x => x.title === p.title).length > 1) return block('מופיע פעמיים בטקסט');
+        if (p.text === String(b.cur).trim()) return Object.assign(res, { state: 'same' });
+        const why = _coachPromptProblem(b.id, p.text, b.def);
+        if (why) return block(why);
+        const d = p.text.length - String(b.cur).trim().length;
+        return Object.assign(res, { state: 'change', why: p.text === String(b.def).trim() ? 'חוזר לברירת המחדל' : `${d >= 0 ? 'ארוך' : 'קצר'} ב-${Math.abs(d)} תווים` });
+    });
+}
+// COACHPASTE-END
+
+function _coachPromptDefault(id) {
+    switch (id) {
+        case 'chat':        return COACH_CHAT_INSTRUCTIONS;
+        case 'reliability': return StorageManager.COACH_RELIABILITY_BLOCK;
+        case 'refine':      return COACH_REFINE_TPL;
+        case 'setRec':      return COACH_SET_REC_TPL;
+        case 'memory':      return COACH_MEMORY_TPL;
+        case 'plateau':     return COACH_PLATEAU_TPL;
+        default:            return StorageManager.COACH_PROMPT_DEFAULTS[id];
+    }
+}
+
+// _coachTpl — הדרך היחידה לקרוא פרומפט של המאמן. קריאה ישירה לקבוע מתעלמת מהנוסח של המשתמש.
+function _coachTpl(id) {
+    return _coachPromptEffective(id, StorageManager.getData(StorageManager.KEY_COACH_PROMPTS), _coachPromptDefault(id));
+}
+
 // tplOverride — תבנית שגוברת על השמורה (הטקסט שבעורך הפתוח, כולל עריכה שטרם
 // נשמרה). בלעדיו העתקת הפרומפט הייתה מציגה את הגרסה השמורה בזמן שעל המסך
 // מופיע נוסח אחר — הפרש שקט שנראה כאילו ההעתקה מחזירה ברירת מחדל.
@@ -6391,7 +6525,7 @@ function _buildCoachSummaryPrompt(scope, tplOverride) {
 
     const analytics = (typeof buildAnalyticsSnapshot === 'function' && buildAnalyticsSnapshot()) || 'אין נתונים';
 
-    const reliability = StorageManager.COACH_RELIABILITY_BLOCK || '';
+    const reliability = _coachTpl('reliability');
 
     // שינה + התאוששות — אותו מקטע שמוזרק לצ'אט המאמן (autoregulation). מאפשר לסיכום
     // לשקלל התאוששות: לא לפרש ביצוע מופחת כרגרסיה כשההתאוששות בבוקר האימון הייתה נמוכה.
@@ -6517,7 +6651,7 @@ function refineCoachSummary(note) {
     const nutrition = (typeof getNutritionalContextVerbose === 'function' && getNutritionalContextVerbose()) || 'לא הוגדר';
     const persona = (StorageManager.getAIPersona && StorageManager.getAIPersona()) || 'לא הוגדר';
 
-    const prompt = _fillTemplate(COACH_REFINE_TPL, { prevSummary: prev, workoutText, nutrition, persona, note });
+    const prompt = _fillTemplate(_coachTpl('refine'), { prevSummary: prev, workoutText, nutrition, persona, note });
 
     body.className = 'coach-card-body loading';
     body.innerHTML = `<div class="coach-loading"><span class="coach-spinner"></span> המאמן מעדכן את הסיכום…</div>`;
@@ -7698,7 +7832,7 @@ const COACH_CHAT_INSTRUCTIONS =
 
 function buildSystemPrompt(opts = {}) {
     const slim = opts.slim === true;
-    let prompt = COACH_CHAT_INSTRUCTIONS;
+    let prompt = _coachTpl('chat');
 
     // פרופיל אישי
     const persona = StorageManager.getAIPersona();
@@ -7869,7 +8003,7 @@ function _coachMemoryBatch(mem) {
     return {
         // שעון שהיה מכוון קדימה לא יעביר את הסמן לעתיד ויקפיא את העדכון
         coveredTs: Math.min(last, Date.now()),
-        prompt: _fillTemplate(COACH_MEMORY_TPL, {
+        prompt: _fillTemplate(_coachTpl('memory'), {
             existingMemory: (mem.text && mem.text.trim()) ? mem.text.trim() : 'אין עדיין.',
             conversation: lines.join('\n')
         })
@@ -8350,6 +8484,8 @@ function openCoachPromptsSheet() {
     if (w) w.value = p.workout;
     if (wk) wk.value = p.week;
     if (b) b.value = p.block;
+    document.getElementById('coach-paste-box').style.display = 'none';
+    _renderCoachPromptStatus();
     document.getElementById('coach-prompts-overlay').style.display = 'block';
     document.getElementById('coach-prompts-sheet').classList.add('open');
 }
@@ -8359,31 +8495,96 @@ function closeCoachPromptsSheet() {
     document.getElementById('coach-prompts-sheet').classList.remove('open');
 }
 
-function saveCoachPrompts() {
-    const w  = document.getElementById('coach-prompt-workout');
-    const wk = document.getElementById('coach-prompt-week');
-    const b  = document.getElementById('coach-prompt-block');
-    StorageManager.saveCoachPrompts({
-        workout: w ? w.value.trim() : '',
-        week:    wk ? wk.value.trim() : '',
-        block:   b ? b.value.trim() : ''
-    });
+// דוח שמירה אחד לכל המסלולים: כשל אחסון אינו "נשמרו"
+function _commitCoachPrompts(patch, okMsg) {
+    const defs = {};
+    Object.keys(patch).forEach(id => { defs[id] = _coachPromptDefault(id); });
+    const next = _coachPromptsMerge(StorageManager.getData(StorageManager.KEY_COACH_PROMPTS), patch, defs);
+    if (!StorageManager.saveCoachPrompts(next)) {
+        showAlert('הפרומפטים לא נשמרו — האחסון במכשיר מלא או חסום. שום דבר לא השתנה.');
+        return false;
+    }
     if (typeof autoSaveConfigToCloud === 'function') autoSaveConfigToCloud();
-    closeCoachPromptsSheet();
-    showAlert('הפרומפטים נשמרו!');
+    COACH_SUMMARY_IDS.forEach(id => {
+        const el = document.getElementById('coach-prompt-' + id);
+        if (el && id in patch) el.value = StorageManager.getCoachPrompt(id);
+    });
+    _renderCoachPromptStatus();
+    if (okMsg) showAlert(okMsg);
+    return true;
+}
+
+function saveCoachPrompts() {
+    const patch = {};
+    COACH_SUMMARY_IDS.forEach(id => {
+        const el = document.getElementById('coach-prompt-' + id);
+        if (el) patch[id] = el.value;
+    });
+    if (_commitCoachPrompts(patch, 'הפרומפטים נשמרו!')) closeCoachPromptsSheet();
 }
 
 function resetCoachPrompts() {
-    StorageManager.resetCoachPrompts();
-    const d = StorageManager.COACH_PROMPT_DEFAULTS;
-    const w  = document.getElementById('coach-prompt-workout');
-    const wk = document.getElementById('coach-prompt-week');
-    const b  = document.getElementById('coach-prompt-block');
-    if (w) w.value = d.workout;
-    if (wk) wk.value = d.week;
-    if (b) b.value = d.block;
-    if (typeof autoSaveConfigToCloud === 'function') autoSaveConfigToCloud();
-    showAlert('הפרומפטים שוחזרו לברירת מחדל.');
+    showConfirm('לשחזר את כל 9 הפרומפטים לברירת המחדל? הנוסחים שלך יימחקו.', () => {
+        const patch = {};
+        COACH_PROMPT_IDS.forEach(id => { patch[id] = ''; });
+        _commitCoachPrompts(patch, 'הפרומפטים שוחזרו לברירת מחדל.');
+    });
+}
+
+function resetCoachPromptOne(id) {
+    const p = coachPromptBook().find(x => x.id === id);
+    if (!p) return;
+    showConfirm(`לשחזר את "${p.title}" לברירת המחדל? הנוסח שלך יימחק.`, () => _commitCoachPrompts({ [id]: '' }));
+}
+
+// שורת מצב לכל פרומפט. מוצג רק מה ששונה מברירת המחדל — השאר נספרים.
+function _renderCoachPromptStatus() {
+    const box = document.getElementById('coach-prompt-status');
+    if (!box) return;
+    const stored = StorageManager.getData(StorageManager.KEY_COACH_PROMPTS) || {};
+    const rows = coachPromptBook().map(p => ({ p, st: _coachPromptStatus(p.id, stored, _coachPromptDefault(p.id)) })).filter(x => x.st.custom);
+    box.innerHTML = rows.length
+        ? rows.map(({ p, st }) => `<div class="cp-row"><div class="cp-main"><b>${escapeHtml(p.title)}</b><span class="${st.problem ? 'is-bad' : ''}">${escapeHtml(st.text)}</span></div><button class="bridge-btn bridge-btn--dim" onclick="resetCoachPromptOne('${p.id}')">שחזר</button></div>`).join('')
+        : '<p class="sub-text">כל 9 הפרומפטים בנוסח ברירת המחדל.</p>';
+}
+
+function toggleCoachPaste() {
+    const box = document.getElementById('coach-paste-box');
+    const open = box.style.display === 'none';
+    box.style.display = open ? 'block' : 'none';
+    document.getElementById('coach-paste-input').value = '';
+    previewCoachPaste();
+    if (open) document.getElementById('coach-paste-input').focus();
+}
+
+function _coachPastePlanNow() {
+    const text = document.getElementById('coach-paste-input').value;
+    if (!text.trim()) return null;
+    return _coachPastePlan(text, coachPromptBook().map(p => ({
+        id: p.id, title: p.title, def: _coachPromptDefault(p.id), cur: _coachTpl(p.id)
+    })));
+}
+
+function previewCoachPaste() {
+    const out = document.getElementById('coach-paste-preview');
+    const btn = document.getElementById('btn-coach-paste-save');
+    const plan = _coachPastePlanNow();
+    const n = plan ? plan.filter(x => x.state === 'change').length : 0;
+    btn.style.display = n ? 'block' : 'none';
+    btn.innerText = n === 1 ? 'שמור פרומפט אחד' : `שמור ${n} פרומפטים`;
+    if (!plan) { out.innerHTML = ''; return; }
+    if (!plan.length) { out.innerHTML = '<p class="sub-text">לא נמצאו פרומפטים בטקסט. הדבק טקסט שהועתק מכאן, כולל שורות הכותרת.</p>'; return; }
+    const label = { change: 'ישתנה', same: 'זהה', blocked: 'נחסם' };
+    out.innerHTML = plan.map(x => `<div class="cp-row"><div class="cp-main"><b>${escapeHtml(x.title)}</b><span class="${x.state === 'blocked' ? 'is-bad' : ''}">${label[x.state]}${x.why ? ' · ' + escapeHtml(x.why) : ''}</span></div></div>`).join('');
+}
+
+function saveCoachPaste() {
+    const plan = _coachPastePlanNow() || [];
+    const patch = {};
+    plan.filter(x => x.state === 'change').forEach(x => { patch[x.id] = x.text; });
+    const n = Object.keys(patch).length, blocked = plan.filter(x => x.state === 'blocked').length;
+    if (!n) return;
+    if (_commitCoachPrompts(patch, `${n === 1 ? 'נשמר פרומפט אחד' : `נשמרו ${n} פרומפטים`}.${blocked ? ` ${blocked === 1 ? 'אחד נחסם ולא השתנה' : `${blocked} נחסמו ולא השתנו`}.` : ''}`)) toggleCoachPaste();
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -8756,21 +8957,24 @@ function coachPromptBook() {
 
     return [
         {
+            id: 'chat',
             title: 'צ\'אט המאמן — System Instruction',
             when: 'נשלח בכל הודעה בצ\'אט עם המאמן.',
             source: 'workout-core.js → COACH_CHAT_INSTRUCTIONS + buildSystemPrompt()',
-            tpl: () => COACH_CHAT_INSTRUCTIONS,
+            tpl: () => _coachTpl('chat'),
             live: () => buildSystemPrompt()
         },
         {
+            id: 'reliability',
             title: 'כללי אמינות (בלוק {reliability})',
             when: 'מוזרק לתוך שלושת פרומפטי הסיכום שלמטה. אינו נשלח לבדו.',
             source: 'storage.js → COACH_RELIABILITY_BLOCK',
             same: true,   // אין מה למלא — הבלוק סטטי
-            tpl: () => sm.COACH_RELIABILITY_BLOCK || '',
-            live: () => sm.COACH_RELIABILITY_BLOCK || ''
+            tpl: () => _coachTpl('reliability'),
+            live: () => _coachTpl('reliability')
         },
         {
+            id: 'workout',
             title: 'סיכום אימון',
             when: 'בסיום כל אימון שאינו סוף שבוע/בלוק.',
             source: 'storage.js → COACH_PROMPT_DEFAULTS.workout (ניתן לעריכה במסך)',
@@ -8779,6 +8983,7 @@ function coachPromptBook() {
             live: () => state.archivedTimestamp ? _buildCoachSummaryPrompt('workout', _coachPromptDraft('workout')) : noCtx('אין אימון מסוכם פתוח — סיים אימון והעתק שוב.')
         },
         {
+            id: 'week',
             title: 'סיכום שבועי',
             when: 'בסיום האימון האחרון של השבוע.',
             source: 'storage.js → COACH_PROMPT_DEFAULTS.week (ניתן לעריכה במסך)',
@@ -8787,6 +8992,7 @@ function coachPromptBook() {
             live: () => state.archivedTimestamp ? _buildCoachSummaryPrompt('week', _coachPromptDraft('week')) : noCtx('אין אימון מסוכם פתוח — סיים אימון והעתק שוב.')
         },
         {
+            id: 'block',
             title: 'סיכום בלוק (מזוסייקל)',
             when: 'בסיום האימון האחרון של שבוע 3.',
             source: 'storage.js → COACH_PROMPT_DEFAULTS.block (ניתן לעריכה במסך)',
@@ -8795,24 +9001,27 @@ function coachPromptBook() {
             live: () => state.archivedTimestamp ? _buildCoachSummaryPrompt('block', _coachPromptDraft('block')) : noCtx('אין אימון מסוכם פתוח — סיים אימון והעתק שוב.')
         },
         {
+            id: 'refine',
             title: 'תיקון סיכום לפי הערת המתאמן (Refine)',
             when: 'כשאתה כותב הערה על סיכום שהמאמן כתב, והוא מנסח אותו מחדש.',
             source: 'workout-core.js → COACH_REFINE_TPL',
-            tpl: () => COACH_REFINE_TPL,
+            tpl: () => _coachTpl('refine'),
             live: () => noCtx('נבנה רק מול סיכום קיים והערה שנכתבת באותו רגע — אין לו צורה מוגמרת מחוץ לזרימה.')
         },
         {
+            id: 'setRec',
             title: 'המלצת הסט הבא',
             when: 'בלחיצה על "המאמן חושב על הסט הבא" בתוך אימון.',
             source: 'workout-core.js → COACH_SET_REC_TPL',
-            tpl: () => COACH_SET_REC_TPL,
+            tpl: () => _coachTpl('setRec'),
             live: () => state.currentExName ? _buildRecommendationPrompt(state.currentExName) : noCtx('נבנה סביב התרגיל הפעיל — פתח אימון והעתק שוב.')
         },
         {
+            id: 'memory',
             title: 'עדכון זיכרון המאמן',
             when: 'ברקע אחרי תשובה בצ\'אט, כשממתינות 20 הודעות ומעלה — מתמצת אותן לזיכרון מתמשך.',
             source: 'workout-core.js → COACH_MEMORY_TPL',
-            tpl: () => COACH_MEMORY_TPL,
+            tpl: () => _coachTpl('memory'),
             live: () => {
                 // אותה מנה בדיוק שתישלח בעדכון הבא
                 const batch = _coachMemoryBatch(sm.getCoachMemory());
@@ -8820,10 +9029,11 @@ function coachPromptBook() {
             }
         },
         {
+            id: 'plateau',
             title: 'המלצת פריצת קיבעון (Plateau)',
             when: 'בלחיצה על "שאל את המאמן" בכרטיס קיבעון במסך האנליטיקה.',
             source: 'archive-logic.js → COACH_PLATEAU_TPL',
-            tpl: () => COACH_PLATEAU_TPL,
+            tpl: () => _coachTpl('plateau'),
             live: () => noCtx('נבנה סביב תרגיל שזוהה בו קיבעון — פתח את כרטיס הקיבעון והעתק שוב.')
         }
     ];
@@ -8831,7 +9041,7 @@ function coachPromptBook() {
 
 // copyAllCoachPrompts — מעתיק את כל פרומפטי המאמן: כותרת לכל אחד, התבנית,
 // ואחריה הפרומפט המוגמר עם הנתונים שלך. פרומפט שאין לו הקשר כרגע רושם את הסיבה.
-function copyAllCoachPrompts() {
+function copyAllCoachPrompts(tplOnly) {
     let book;
     try { book = coachPromptBook(); }
     catch (e) { showAlert('בניית רשימת הפרומפטים נכשלה: ' + (e && e.message || e)); return; }
@@ -8841,8 +9051,11 @@ function copyAllCoachPrompts() {
         '=== פרומפטי מאמן ה-AI — GYMPRO ELITE ===',
         `${book.length} פרומפטים · v${window._gymproVersion || '?'} · ${new Date().toLocaleDateString('he-IL')}`,
         '',
+        ...(tplOnly ? ['תבניות בלבד, בלי נתונים אישיים.'] : [
         'לכל פרומפט: התבנית כפי שכתובה בקוד/בעורך, ואחריה הפרומפט המוגמר עם הנתונים',
-        'שלך ברגע ההעתקה. פרומפט שנבנה רק בתוך זרימה מסוימת מופיע כתבנית בלבד.',
+        'שלך ברגע ההעתקה. פרומפט שנבנה רק בתוך זרימה מסוימת מופיע כתבנית בלבד.']),
+        'להחזרה לאפליקציה אחרי עריכה: "הדבק את כולם". נקרא רק מה שבין',
+        `"${COACH_TPL_OPEN}" ל-"${COACH_TPL_CLOSE}" — אל תשנה את השורות האלה ואת שורות הכותרת.`,
         '',
         '── מנגנון הזנב (חשוב לאבחון) ──',
         'בשלושת פרומפטי הסיכום, מקטע שה-placeholder שלו **חסר מהתבנית** מצורף',
@@ -8865,18 +9078,19 @@ function copyAllCoachPrompts() {
         let tpl = '';
         try { tpl = String(p.tpl() || '').trim(); }
         catch (e) { tpl = '(קריאת התבנית נכשלה: ' + (e && e.message || e) + ')'; }
-        out.push('', '--- התבנית ---', tpl);
+        out.push('', COACH_TPL_OPEN, tpl, COACH_TPL_CLOSE);
+        if (tplOnly) return;
 
         if (p.same) { out.push('', '(פרומפט סטטי — אין placeholders, הצורה המוגמרת זהה לתבנית.)'); liveCount++; return; }
 
         let live;
         try { live = String(p.live() || '').trim(); liveCount++; }
         catch (e) { live = '(לא ניתן להרכיב כרגע — ' + (e && e.message || e) + ')'; }
-        out.push('', '--- הפרומפט המוגמר (הנתונים שלך) ---', live);
+        out.push('', COACH_LIVE_OPEN, live);
     });
 
     const text = out.join('\n');
-    _copyText(text, `הועתקו ${book.length} פרומפטים (${liveCount} מהם עם נתונים מלאים) · ${Math.round(text.length / 1024)}KB.`);
+    _copyText(text, `הועתקו ${book.length} ${tplOnly ? 'תבניות, בלי נתונים אישיים' : `פרומפטים (${liveCount} מהם עם נתונים מלאים)`} · ${Math.round(text.length / 1024)}KB.`);
 }
 
 // copyMemoryBoxText — מעתיק את כל תיבת הזיכרון כטקסט קריא (לגיבוי ידני / הדבקה במודל אחר).

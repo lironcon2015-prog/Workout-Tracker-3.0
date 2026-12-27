@@ -2863,12 +2863,21 @@
     <div id="coach-prompts-overlay" class="bottom-sheet-overlay" onclick="closeCoachPromptsSheet()"></div>
     <div id="coach-prompts-sheet" class="bottom-sheet" style="max-height:85vh;overflow-y:auto;">
         <div class="sheet-handle"></div>
-        <h3>פרומפטים לסיכום מאמן</h3>
+        <h3>פרומפטי המאמן</h3>
         <p class="sub-text">נתונים זמינים: <code>{reliability}</code> <code>{workoutText}</code> <code>{nutrition}</code> <code>{persona}</code> <code>{recentWorkouts}</code> <code>{weekWorkouts}</code> <code>{parallelWorkout}</code> <code>{parallelMainLifts}</code> <code>{blockWorkouts}</code> <code>{analytics}</code> <code>{recovery}</code> <code>{memoryBox}</code>. שמור על <code>{reliability}</code> — הוא מזריק את כללי האמינות (אנטי-הזיה) — ועל <code>{memoryBox}</code>, שמזריק את הכללים שאישרת בתיבת הזיכרון. מקטע שתמחק את ה-placeholder שלו יצורף בכל זאת בסוף הפרומפט.</p>
         <div class="bridge-btn-row" style="margin-top:8px;">
-            <button class="bridge-btn bridge-btn--dim" onclick="copyAllCoachPrompts()">העתק את כל פרומפטי המאמן</button>
+            <button class="bridge-btn bridge-btn--dim" onclick="copyAllCoachPrompts()">העתק את כולם</button>
+            <button class="bridge-btn bridge-btn--dim" onclick="copyAllCoachPrompts(true)">העתק תבניות בלבד</button>
+            <button class="bridge-btn bridge-btn--dim" onclick="toggleCoachPaste()">הדבק את כולם</button>
         </div>
-        <p class="sub-text">ההעתקה כוללת את כל 9 הפרומפטים של המאמן — צ'אט, שלושת הסיכומים, כללי האמינות, תיקון סיכום, המלצת סט, זיכרון וקיבעון — כל אחד עם כותרת, התבנית, והפרומפט המוגמר עם הנתונים שלך.</p>
+        <div id="coach-paste-box" style="display:none;">
+            <label class="coach-prompt-label" for="coach-paste-input">הדבק כאן את הטקסט הערוך</label>
+            <textarea id="coach-paste-input" class="ai-persona-textarea coach-prompt-textarea" oninput="previewCoachPaste()"></textarea>
+            <div id="coach-paste-preview"></div>
+            <button id="btn-coach-paste-save" class="btn-main primary-gradient" style="display:none;" onclick="saveCoachPaste()">שמור</button>
+        </div>
+        <p class="sub-text">ההעתקה כוללת את כל 9 הפרומפטים של המאמן — צ'אט, שלושת הסיכומים, כללי האמינות, תיקון סיכום, המלצת סט, זיכרון וקיבעון — כל אחד עם כותרת, התבנית, והפרומפט המוגמר עם הנתונים שלך. בהדבקה אפשר להחזיר את כולם או חלק מהם; פרומפט שחסר בטקסט לא משתנה.</p>
+        <div id="coach-prompt-status"></div>
         <label class="coach-prompt-label">סיכום אימון (כל אימון)</label>
         <textarea id="coach-prompt-workout" class="ai-persona-textarea coach-prompt-textarea"></textarea>
         <label class="coach-prompt-label">סיכום שבועי (סוף שבוע)</label>
@@ -2876,7 +2885,7 @@
         <label class="coach-prompt-label">סיכום בלוק (סוף בלוק)</label>
         <textarea id="coach-prompt-block" class="ai-persona-textarea coach-prompt-textarea"></textarea>
         <button class="btn-main primary-gradient" onclick="saveCoachPrompts()">שמור פרומפטים</button>
-        <button class="btn-text" onclick="resetCoachPrompts()">שחזר ברירת מחדל</button>
+        <button class="btn-text" onclick="resetCoachPrompts()">שחזר הכול לברירת מחדל</button>
         <button class="btn-text" onclick="closeCoachPromptsSheet()">ביטול</button>
     </div>
 

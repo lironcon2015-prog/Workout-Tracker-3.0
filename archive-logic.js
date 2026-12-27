@@ -2956,7 +2956,7 @@ async function requestAIPlateauAdvice() {
         const pts = _getExerciseE1RMPoints(exName, 8);
         const histLines = pts.map(p => `  - ${p.date || new Date(p.ts).toISOString().slice(0,10)}: ${Math.round(p.e1rm)}kg E1RM`).join('\n');
 
-        const prompt = _fillTemplate(COACH_PLATEAU_TPL, {
+        const prompt = _fillTemplate(_coachTpl('plateau'), {
             exName,
             status: data.status === 'plateau' ? 'PLATEAU' : 'DECLINING',
             spanWeeks: data.spanWeeks,

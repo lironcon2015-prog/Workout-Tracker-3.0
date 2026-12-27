@@ -6068,6 +6068,11 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
     color: var(--text-dim); margin: 14px 2px 6px;
 }
 .coach-prompt-textarea { min-height: 130px; font-size: var(--fs-md); line-height: 1.5; }
+.cp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--hairline); }
+.cp-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-md); }
+.cp-main span { color: var(--text-dim); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cp-main span.is-bad { color: var(--danger); }
+.cp-row .bridge-btn { flex: 0 0 auto; }
 #coach-prompts-sheet .sub-text code {
     background: rgba(255,255,255,0.07); border-radius: var(--r-xs);
     padding: 1px 4px; font-size: var(--fs-sm); color: var(--accent);

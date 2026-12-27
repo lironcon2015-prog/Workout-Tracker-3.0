@@ -4184,6 +4184,11 @@ async function _callGeminiOneShotCore(prompt, opts, run) {
                 const chunk = parts.filter(p => !p.thought).map(p => p.text || '').join('');
                 fullText += chunk;
 
+                // mustFinish — הקורא מחליף דאטה קיימת בתשובה, ולכן תשובה חלקית היא כשל ולא תוצאה
+                if (opts.mustFinish && candidate?.finishReason !== 'STOP' && (candidate?.finishReason !== 'MAX_TOKENS' || !chunk || round === MAX_CONT_ROUNDS)) {
+                    throw new Error(`${fullText.trim() ? 'התשובה נקטעה' : 'תשובה ריקה'} (${candidate?.finishReason || data.promptFeedback?.blockReason || 'בלי סיבה'})`);
+                }
+
                 // אם המודל סיים מרצונו (STOP) או שאין עוד מה לחתוך — מחזירים
                 if (candidate?.finishReason !== 'MAX_TOKENS' || !chunk) { _aiDiagAttempt(run, modelName, round ? `הצליח (${round + 1} סבבים)` : 'הצליח', _t0); return fullText.trim(); }
 
@@ -7770,47 +7775,79 @@ function _buildCondensedCoachSummaries(maxN, maxChars) {
     return s;
 }
 
-// _maybeUpdateCoachMemory — מפעיל רענון זיכרון ברקע כשנצברו ≥20 הודעות חדשות.
-// לא חוסם את התשובה למשתמש — נקרא ללא await אחרי שהתשובה כבר הוצגה.
+// COACHMEM-START — נבדק ב-test/coach-memory.test.js (אל תסיר את הסמנים)
+// מה "חדש" נקבע לפי **זמן ההודעה** ולא לפי ספירה. ההיסטוריה נחתכת ל-300 הודעות, ועד v19.23.6 הסמן היה
+// מספר ההודעות שכוסו: בתקרה 300 פחות 300 הוא תמיד 0, והזיכרון קפא בלי הודעה.
 let _coachMemoryUpdating = false;
 const COACH_MEMORY_THRESHOLD = 20;
-function _maybeUpdateCoachMemory() {
-    if (_coachMemoryUpdating) return;
-    const mem = StorageManager.getCoachMemory();
-    const covered = Math.min(mem.coveredLen || 0, aiChatHistory.length);
-    if (aiChatHistory.length - covered < COACH_MEMORY_THRESHOLD) return;
-    _updateCoachMemory(); // fire-and-forget
+const COACH_MEMORY_BATCH = 40;             // הודעות במנה
+const COACH_MEMORY_BATCH_CHARS = 24000;    // תווים במנה
+
+// _coachMemoryPending — ההודעות שאחרי הסמן, מהישנה לחדשה. הודעה בלי חותמת זמן מקבלת את זו שלפניה
+// (בתחילת הרשימה: את הראשונה שיש), כדי שלא תיעלם ולא תעובד פעמיים.
+function _coachMemoryPending(mem) {
+    const from = mem.coveredTs || mem.updatedAt || 0;
+    const msgs = StorageManager.getAIHistory();
+    let ts = (msgs.find(m => m.timestamp > 0) || {}).timestamp || 1;
+    return msgs.map(m => ({ role: m.role, text: m.text || '', ts: ts = m.timestamp > 0 ? m.timestamp : ts }))
+        .filter(m => m.ts > from)
+        .sort((a, b) => a.ts - b.ts);
 }
 
+// _coachMemoryBatch — המנה הישנה ביותר, או null כשאין. הודעות עם אותו זמן אינן נחתכות בין מנות: הסמן היה מדלג עליהן.
+function _coachMemoryBatch(mem) {
+    const lines = [];
+    let chars = 0, last = 0;
+    for (const m of _coachMemoryPending(mem)) {
+        const line = (m.role === 'user' ? 'מתאמן' : 'מאמן') + ': ' + m.text.slice(0, COACH_MEMORY_BATCH_CHARS);
+        const full = lines.length >= COACH_MEMORY_BATCH || chars + line.length > COACH_MEMORY_BATCH_CHARS;
+        if (lines.length && full && m.ts !== last) break;
+        lines.push(line); chars += line.length; last = m.ts;
+    }
+    if (!lines.length) return null;
+    return {
+        // שעון שהיה מכוון קדימה לא יעביר את הסמן לעתיד ויקפיא את העדכון
+        coveredTs: Math.min(last, Date.now()),
+        prompt: _fillTemplate(COACH_MEMORY_TPL, {
+            existingMemory: (mem.text && mem.text.trim()) ? mem.text.trim() : 'אין עדיין.',
+            conversation: lines.join('\n')
+        })
+    };
+}
+
+// נקרא אחרי כל תשובה בצ'אט, בלי await. מנה אחת בכל פעם; מה שנשאר ממתין לתשובה הבאה.
+function _maybeUpdateCoachMemory() {
+    if (_coachMemoryUpdating) return;
+    if (_coachMemoryPending(StorageManager.getCoachMemory()).length < COACH_MEMORY_THRESHOLD) return;
+    _updateCoachMemory();
+}
+
+// כל כשל יוצא לפני השמירה: הזיכרון והסמן נשארים כמו שהם, הסיבה נרשמת, והמנה תנוסה שוב.
 async function _updateCoachMemory() {
     if (_coachMemoryUpdating) return;
     _coachMemoryUpdating = true;
     try {
         const mem = StorageManager.getCoachMemory();
-        const covered = Math.min(mem.coveredLen || 0, aiChatHistory.length);
-        let newMsgs = aiChatHistory.slice(covered);
-        if (newMsgs.length > 40) newMsgs = newMsgs.slice(-40); // חסם גודל קלט
-        if (!newMsgs.length) { _coachMemoryUpdating = false; return; }
-
-        const convo = newMsgs.map(m =>
-            (m.role === 'user' ? 'מתאמן' : 'מאמן') + ': ' + (m.text || '')).join('\n');
-
-        const prompt = _fillTemplate(COACH_MEMORY_TPL, {
-            existingMemory: (mem.text && mem.text.trim()) ? mem.text.trim() : 'אין עדיין.',
-            conversation: convo
-        });
-
-        const out = await _callGeminiOneShot(prompt, { freeText: true, maxTokens: 700, feature: 'עדכון זיכרון המאמן' });
-        const clean = (out || '').replace(/```[\s\S]*?```/g, '').trim();
-        if (clean) {
-            StorageManager.setCoachMemory({ text: clean.slice(0, 1400), coveredLen: aiChatHistory.length, updatedAt: Date.now() });
-        }
+        const batch = _coachMemoryBatch(mem);
+        if (!batch) return;
+        const out = await _callGeminiOneShot(batch.prompt, { freeText: true, mustFinish: true, maxTokens: 700, feature: 'עדכון זיכרון המאמן' });
+        const text = (out || '').replace(/```\w*\n?/g, '').trim();
+        if (!text) throw new Error('תשובה ריקה');
+        if (text.length > StorageManager.COACH_MEMORY_MAX) throw new Error(`התשובה ארוכה מדי (${text.length} תווים)`);
+        // עריכה, איפוס או שחזור בזמן ההמתנה גוברים: התוצאה נבנתה על זיכרון שכבר אינו קיים
+        if (JSON.stringify(StorageManager.getCoachMemory()) !== JSON.stringify(mem)) return;
+        const next = { text, coveredTs: batch.coveredTs, updatedAt: Date.now() };
+        if (mem.editedAt) next.editedAt = mem.editedAt;
+        if (!StorageManager.setCoachMemory(next)) throw new Error('השמירה במכשיר נכשלה: ' + StorageManager.writeFailReason());
+        StorageManager.setCoachMemoryError(null);
     } catch (e) {
-        console.warn('GymPro: coach memory update skipped', e && e.message);
+        console.warn('GymPro: coach memory update failed', e);
+        StorageManager.setCoachMemoryError(((e && e.message) || e) + (e && e._details ? ` (${e._details})` : ''));
     } finally {
         _coachMemoryUpdating = false;
     }
 }
+// COACHMEM-END
 
 /**
  * callGeminiAPI — Waterfall אסינכרוני על מערך מודלים.
@@ -7853,13 +7890,6 @@ function openAICoach() {
     // טעינת היסטוריה מ-LocalStorage לזיכרון session
     const saved = StorageManager.getAIHistory();
     aiChatHistory = saved.map(m => ({ role: m.role, text: m.text }));
-
-    // clamp ל-coveredLen — ההיסטוריה מוגבלת ל-300 ועלולה להתקצר בין סשנים
-    const _mem = StorageManager.getCoachMemory();
-    if (_mem && (_mem.coveredLen || 0) > aiChatHistory.length) {
-        _mem.coveredLen = aiChatHistory.length;
-        StorageManager.setCoachMemory(_mem);
-    }
 
     // סינון לפי cutoff — הודעות מלפני "ניקוי מסך" לא יוצגו (שורד reload)
     const cutoff = StorageManager.getAIDisplayCutoff();
@@ -8475,6 +8505,56 @@ function rejectAllMemoryProposals() { closeMemoryProposalSheet(); haptic('light'
 
 // ─── מסך תיבת הזיכרון (צפייה, עריכה, הוספה ידנית) ───────────────────────────
 
+// ─── זיכרון השיחות: עריכה ואיפוס ───────────────────────────────────────────
+function openCoachMemorySheet() {
+    const mem = StorageManager.getCoachMemory(), err = StorageManager.getCoachMemoryError();
+    const pending = _coachMemoryPending(mem).length;
+    document.getElementById('coach-memory-text').value = mem.text || '';
+    const rows = [
+        ['עדכון אחרון', mem.updatedAt ? StorageManager._fmtWhen(mem.updatedAt) + (mem.updatedAt === mem.editedAt ? ' (ידני)' : '') : 'עדיין לא היה'],
+        ['הודעות שמורות', StorageManager.getAIHistory().length],
+        ['ממתינות לעדכון', pending],
+        ['שגיאה אחרונה', err ? `${StorageManager._fmtWhen(err.at)}: ${err.msg}` : 'אין']
+    ];
+    document.getElementById('coach-memory-status').innerHTML = rows.map(([k, v]) =>
+        `<div class="cm-row"><span>${k}</span><b dir="auto">${escapeHtml(String(v))}</b></div>`).join('');
+    const note = document.getElementById('coach-memory-note');
+    note.textContent = `שמירת שינוי או איפוס ידלגו על ${pending} ההודעות הממתינות: הן לא ייכנסו לזיכרון.`;
+    note.style.display = pending ? '' : 'none';
+    document.getElementById('coach-memory-overlay').style.display = 'block';
+    document.getElementById('coach-memory-sheet').classList.add('open');
+    haptic('light');
+}
+
+function closeCoachMemorySheet() {
+    document.getElementById('coach-memory-overlay').style.display = 'none';
+    document.getElementById('coach-memory-sheet').classList.remove('open');
+}
+
+function _applyCoachMemoryEdit(text, doneMsg) {
+    if (!StorageManager.setCoachMemoryByUser(text)) {
+        showAlert('הזיכרון לא נשמר. הסיבה: ' + StorageManager.writeFailReason());
+        return;
+    }
+    if (FirebaseManager.isConfigured()) {
+        FirebaseManager.saveAIHistoryToCloud().then(ok => notifyCloudSaveFailure(ok, 'ai', 'גיבוי זיכרון המאמן')).catch(() => {});
+    }
+    closeCoachMemorySheet();
+    showAlert(doneMsg);
+}
+
+function saveCoachMemoryEdit() {
+    const text = document.getElementById('coach-memory-text').value.trim();
+    // בלי שינוי אין עריכה: הזזת הסמן הייתה מדלגת סתם על ההודעות הממתינות
+    if (text === (StorageManager.getCoachMemory().text || '').trim()) { closeCoachMemorySheet(); return; }
+    _applyCoachMemoryEdit(text, 'הזיכרון נשמר.');
+}
+
+function resetCoachMemory() {
+    showConfirm('לאפס את זיכרון השיחות? המאמן ימשיך מזיכרון ריק, ורק שיחות חדשות ייכנסו אליו. השיחות עצמן ותיבת הזיכרון לא נמחקות.',
+        () => _applyCoachMemoryEdit('', 'הזיכרון אופס.'));
+}
+
 function openMemoryBoxSheet() {
     _renderMemoryBoxSheet();
     document.getElementById('memory-box-overlay').style.display = 'block';
@@ -8669,18 +8749,13 @@ function coachPromptBook() {
         },
         {
             title: 'עדכון זיכרון המאמן',
-            when: 'ברקע בסיום שיחת צ\'אט — מתמצת אותה לזיכרון מתמשך.',
+            when: 'ברקע אחרי תשובה בצ\'אט, כשממתינות 20 הודעות ומעלה — מתמצת אותן לזיכרון מתמשך.',
             source: 'workout-core.js → COACH_MEMORY_TPL',
             tpl: () => COACH_MEMORY_TPL,
             live: () => {
-                const mem = sm.getCoachMemory();
-                const hist = (typeof aiChatHistory !== 'undefined' && aiChatHistory) ? aiChatHistory.slice(-40) : [];
-                if (!hist.length) noCtx('אין עדיין שיחות צ\'אט לתמצת.');
-                const convo = hist.map(m => (m.role === 'user' ? 'מתאמן' : 'מאמן') + ': ' + (m.text || '')).join('\n');
-                return _fillTemplate(COACH_MEMORY_TPL, {
-                    existingMemory: (mem.text && mem.text.trim()) ? mem.text.trim() : 'אין עדיין.',
-                    conversation: convo
-                });
+                // אותה מנה בדיוק שתישלח בעדכון הבא
+                const batch = _coachMemoryBatch(sm.getCoachMemory());
+                return batch ? batch.prompt : noCtx('אין הודעות חדשות שממתינות לעדכון הזיכרון.');
             }
         },
         {

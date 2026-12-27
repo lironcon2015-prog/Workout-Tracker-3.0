@@ -929,6 +929,7 @@
                                 <button class="bridge-btn bridge-btn--save" onclick="saveAISettings()">שמור הגדרות</button>
                                 <button class="bridge-btn bridge-btn--dim" onclick="openCoachPromptsSheet()">ערוך פרומפטים</button>
                                 <button class="bridge-btn bridge-btn--dim" onclick="openMemoryBoxSheet()">תיבת זיכרון</button>
+                                <button class="bridge-btn bridge-btn--dim" onclick="openCoachMemorySheet()">זיכרון שיחות</button>
                                 <button class="bridge-btn bridge-btn--danger" onclick="clearAIHistory()">מחק היסטוריה</button>
                             </div>
                         </div>
@@ -2902,6 +2903,20 @@
             <button class="bridge-btn bridge-btn--save" onclick="addManualMemoryBoxEntry()">הוסף לתיבה</button>
         </div>
         <button class="btn-text" onclick="closeMemoryBoxSheet()">סגור</button>
+    </div>
+
+    <!-- Coach Memory Sheet — זיכרון השיחות: עריכה ואיפוס (v19.23.7) -->
+    <div id="coach-memory-overlay" class="bottom-sheet-overlay" onclick="closeCoachMemorySheet()"></div>
+    <div id="coach-memory-sheet" class="bottom-sheet" style="max-height:88vh;overflow-y:auto;">
+        <div class="sheet-handle"></div>
+        <h3>זיכרון שיחות</h3>
+        <p class="sub-text">תקציר שהמאמן כותב לעצמו מהשיחות ומקבל בכל שיחה חדשה. עריכה שלך גוברת.</p>
+        <div id="coach-memory-status" class="cm-status"></div>
+        <textarea id="coach-memory-text" class="ai-persona-textarea cm-text" maxlength="2000" placeholder="הזיכרון ריק."></textarea>
+        <p id="coach-memory-note" class="sub-text"></p>
+        <button class="btn-main primary-gradient" onclick="saveCoachMemoryEdit()">שמור</button>
+        <button class="btn-text" onclick="resetCoachMemory()">אפס זיכרון</button>
+        <button class="btn-text" onclick="closeCoachMemorySheet()">ביטול</button>
     </div>
 
     <!-- Memory Proposal Sheet — אישור הצעות מהמאמן (v17.86) -->

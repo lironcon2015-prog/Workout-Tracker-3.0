@@ -1152,15 +1152,18 @@ const StorageManager = {
             ? `\n\nשים לב: הקובץ מכיל ${count} מפתחות בלבד, ובמכשיר יש ${curCount}. ייתכן שהוא חלקי או פגום.`
             : '';
 
-        showConfirm(`שחזור גיבוי מלא מ-${when} (${count} מפתחות). כל הנתונים וההגדרות הנוכחיים יידרסו והאפליקציה תחזור בדיוק למצב של מועד הגיבוי.${warn}\n\nגיבוי של המצב הנוכחי יירד אוטומטית לפני כן. להמשיך?`, () => {
+        showConfirm(`שחזור גיבוי מלא מ-${when} (${count} מפתחות). כל הנתונים וההגדרות הנוכחיים יידרסו והאפליקציה תחזור למצב של מועד הגיבוי (זיכרון המאמן יוחלף רק אם זה שבקובץ חדש יותר).${warn}\n\nגיבוי של המצב הנוכחי יירד אוטומטית לפני כן. להמשיך?`, () => {
             // רשת ביטחון אוטומטית — צילום המצב הנוכחי לפני שדורסים אותו
             try { this.exportFullBackup(); } catch (e) { console.warn('GymPro: pre-restore backup failed', e); }
             // מחיקת כל מפתחות האפליקציה הקיימים — שחזור מדויק, בלי שאריות
+            const curMemory = this.getCoachMemory();
             this.appKeys().forEach(k => this.removeRaw(k));
             try {
                 Object.keys(payload.keys).forEach(k => {
                     if (this._isAppKey(k)) this.setRaw(k, String(payload.keys[k]));
                 });
+                // זיכרון המאמן: קובץ ישן לא מחליף זיכרון חדש ממנו
+                if (this.newerCoachMemory(this.getCoachMemory(), curMemory) === curMemory) this.setCoachMemory(curMemory);
             } catch (e) {
                 console.error('GymPro: full backup restore error', e);
                 showAlert('שגיאה בכתיבת הגיבוי (ייתכן שהאחסון מלא). המצב עשוי להיות חלקי — טען את הקובץ שוב.');
@@ -2697,18 +2700,47 @@ const StorageManager = {
     clearAIHistory() {
         this.removeRaw(this.KEY_AI_HISTORY);
         localStorage.removeItem(this.KEY_AI_DISPLAY_CUTOFF);
-        localStorage.removeItem(this.KEY_COACH_MEMORY);
+        // איפוס חתום ולא מחיקה: מפתח חסר היה מקבל בחזרה את הזיכרון הישן מהענן
+        this.setCoachMemoryByUser('');
     },
 
     // ── Coach Memory — תקציר מתגלגל של תובנות מהשיחה (זיכרון ארוך-טווח למאמן) ──
+    // { text, coveredTs, updatedAt, editedAt }. coveredTs = זמן ההודעה האחרונה שעובדה; ברשומה מלפני v19.23.7
+    // הוא חסר, ו-updatedAt משמש במקומו. editedAt = העריכה או האיפוס האחרונים של המשתמש.
+    COACH_MEMORY_MAX: 2000,
+    KEY_COACH_MEMORY_ERR: 'gympro_coach_memory_err',   // { at, msg } — אבחון של המכשיר הזה, לא מסונכרן לענן
     getCoachMemory() {
-        try { return JSON.parse(localStorage.getItem(this.KEY_COACH_MEMORY)) || { text: '', coveredLen: 0, updatedAt: 0 }; }
-        catch(e) { return { text: '', coveredLen: 0, updatedAt: 0 }; }
+        try { return JSON.parse(localStorage.getItem(this.KEY_COACH_MEMORY)) || { text: '', updatedAt: 0 }; }
+        catch(e) { return { text: '', updatedAt: 0 }; }
     },
+    // הטקסט והסמן נכתבים יחד, ולכן אין מצב שהסמן זז והזיכרון לא. מחזיר false כשהכתיבה נדחתה.
     setCoachMemory(mem) {
+        if (!this.saveData(this.KEY_COACH_MEMORY, mem, true)) return false;
         this._markCloudDirty('ai');   // רוכב על מסמך ה-ai_history — אותו דגל המתנה
-        try { localStorage.setItem(this.KEY_COACH_MEMORY, JSON.stringify(mem)); }
-        catch(e) { console.error('GymPro: coach memory write error', e); }
+        return true;
+    },
+    // עריכה או איפוס ידניים: כל מה שנאמר עד עכשיו נחשב מכוסה, כדי ששיחה ישנה לא תחזיר מה שנמחק
+    setCoachMemoryByUser(text) {
+        const now = Date.now();
+        const ok = this.setCoachMemory({ text, coveredTs: now, updatedAt: now, editedAt: now });
+        if (ok) this.setCoachMemoryError(null);
+        return ok;
+    },
+    // newerCoachMemory — מי משני עותקים קובע (מכשיר מול ענן או קובץ). עריכה ידנית גוברת על עדכון אוטומטי
+    // מאוחר ממנה שלא הכיר אותה; עדכון שכן הכיר נושא את אותו editedAt, ואז קובע updatedAt.
+    newerCoachMemory(a, b) {
+        if (!a || !b) return a || b || null;
+        const d = (b.editedAt || 0) - (a.editedAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0);
+        return d > 0 ? b : a;
+    },
+    getCoachMemoryError() {
+        try { return JSON.parse(localStorage.getItem(this.KEY_COACH_MEMORY_ERR)); } catch (e) { return null; }
+    },
+    setCoachMemoryError(msg) {
+        try {
+            if (msg) localStorage.setItem(this.KEY_COACH_MEMORY_ERR, JSON.stringify({ at: Date.now(), msg: String(msg).slice(0, 200) }));
+            else localStorage.removeItem(this.KEY_COACH_MEMORY_ERR);
+        } catch (e) { console.warn('GymPro: coach memory error log', e); }
     },
 
     // _markCloudDirty — גשר מ-StorageManager ל-FirebaseManager. עטוף כי StorageManager
@@ -3716,7 +3748,6 @@ const FirebaseManager = {
         try {
             const payload = {
                 messages: StorageManager.getAIHistory(),
-                coachMemory: StorageManager.getCoachMemory(),
                 updatedAt: Date.now()
             };
             // 300 הודעות ארוכות + זיכרון מאמן יכולים להתקרב ל-1MB — אזהרה מקדימה
@@ -3725,14 +3756,36 @@ const FirebaseManager = {
             this._recordSizeWarn('ai', bytes > this.DOC_SIZE_WARN ? bytes : null,
                 bytes > this.DOC_SIZE_WARN ? _docSizeBreakdown(payload, 5) : null);
             await this._withTimeout(
-                this._db.collection('gympro_data').doc('ai_history').set(payload), this.WRITE_TIMEOUT_MS);
+                this._db.collection('gympro_data').doc('ai_history').set(payload, { merge: true }), this.WRITE_TIMEOUT_MS);
+            const pushed = await this._syncCoachMemory();
             this._recordSync('ai', true);
+            // הזיכרון התעדכן בזמן הדחיפה — הגרסה החדשה עוד לא בענן
+            if (StorageManager.getCoachMemory().updatedAt !== pushed) this._markSyncPending('ai');
             return true;
         } catch(e) {
             console.error('GymPro saveAIHistory error:', e);
             this._recordSync('ai', false, this._syncErrType(e), this._failDetail(e, _bytes, _t0));
             return false;
         }
+    },
+
+    // _syncCoachMemory — הזיכרון נכתב לענן בנפרד מההודעות ורק אם הוא החדש מבין השניים. עד v19.23.6 כל דחיפה
+    // החליפה את המסמך כולו, ומכשיר שלא נפתח חודשים היה מחזיר לענן זיכרון ישן. ענן חדש יותר נשמר במכשיר.
+    // טרנזקציה: הקריאה מהשרת, ואין כתיבה עיוורת בלי רשת. מחזיר את updatedAt של הגרסה שבענן.
+    async _syncCoachMemory() {
+        const SM = StorageManager, mine = SM.getCoachMemory();
+        if (!mine.updatedAt) return mine.updatedAt;   // למכשיר הזה אין עדיין זיכרון — אין מה לדחוף
+        const ref = this._db.collection('gympro_data').doc('ai_history');
+        const cloud = await this._withTimeout(this._db.runTransaction(async tx => {
+            const doc = await tx.get(ref);
+            const theirs = (doc.exists && (doc.data() || {}).coachMemory) || null;
+            if (SM.newerCoachMemory(mine, theirs) !== mine) return theirs;
+            tx.set(ref, { coachMemory: mine }, { merge: true });
+            return mine;
+        }), this.WRITE_TIMEOUT_MS);
+        const local = SM.getCoachMemory();   // אולי השתנה בזמן ההמתנה
+        if (cloud !== mine && SM.newerCoachMemory(local, cloud) === cloud) SM.setCoachMemory(cloud);
+        return cloud.updatedAt;
     },
 
     // ── שחזור מהענן ───────────────────────────────────────────────────────────
@@ -3795,6 +3848,8 @@ const FirebaseManager = {
     // ומאגר שבענן חסר ממנו חלק — מתמזג עם מה שבמכשיר, כדי ששחזור לא ימחק אימונים או ימים.
     _writeBackup({ archive, foodLog, raw, config, ai }) {
         const SM = StorageManager, steps = [];
+        const localMemory = SM.getCoachMemory();
+        const keepMemory = !!localMemory.updatedAt && !!ai && SM.newerCoachMemory(localMemory, ai.coachMemory) === localMemory;
         if (archive && archive.got) steps.push([SM.KEY_ARCHIVE, () => {
             const have = new Set(archive.data.map(e => e.timestamp));
             const local = archive.partial ? SM.getArchive().filter(e => !have.has(e.timestamp)) : [];
@@ -3810,13 +3865,14 @@ const FirebaseManager = {
         }
         if (ai) steps.push([SM.KEY_AI_HISTORY, () => {
             SM.saveData(SM.KEY_AI_HISTORY, ai.messages);
-            if (ai.coachMemory) SM.saveData(SM.KEY_COACH_MEMORY, ai.coachMemory);
+            if (ai.coachMemory && !keepMemory) SM.saveData(SM.KEY_COACH_MEMORY, ai.coachMemory);
         }]);
         const fails = SM.collectWriteFails(steps);
         const name = k => SM.STORAGE_LABELS[k] || 'הגדרות';
         const res = {
             archive: archive && !fails.includes(SM.KEY_ARCHIVE) ? archive.got : 0,
             config: !!config,
+            memoryKept: keepMemory && localMemory.updatedAt !== (ai.coachMemory || {}).updatedAt,
             ai: !!ai && !fails.includes(SM.KEY_AI_HISTORY) && !fails.includes(SM.KEY_COACH_MEMORY),
             failed: [...new Set(fails.map(name))],
             missing: [[archive, SM.KEY_ARCHIVE], [foodLog, SM.KEY_FOOD_LOG], [raw, SM.KEY_NUTRITION_RAW]]
@@ -3833,6 +3889,7 @@ const FirebaseManager = {
         const res = this._writeBackup(await this._readCloud(() => this._readBackup(), this.RESTORE_TIMEOUT_MS));
         if (res.complete) this._armSync(); else this._holdSync();
         if (res.ai) this._recordSync('ai', true);   // הגיע מהענן — אין מה לדחוף חזרה
+        if (res.memoryKept) this._markSyncPending('ai');   // חוץ מזיכרון מאמן חדש יותר, שנשאר במכשיר
         return res;
     },
 

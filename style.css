@@ -6074,6 +6074,13 @@ body.live-mode-active .slog-sheet           { z-index: 10006 !important; }
     display: inline-block; margin: 1px;
 }
 
+/* זיכרון שיחות (v19.23.7) */
+.cm-status { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; font-size: var(--fs-md); }
+.cm-row { display: flex; justify-content: space-between; gap: 16px; }
+.cm-row span { color: var(--text-dim); flex-shrink: 0; }
+.cm-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.cm-text { height: 240px; margin-bottom: 8px; }
+
 /* תיבת זיכרון וניסיון (v17.86) */
 .mb-entry-card, .mb-proposal-card {
     background: var(--surface-3); border-radius: var(--r-md);

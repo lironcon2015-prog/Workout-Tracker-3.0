@@ -25,7 +25,7 @@ function makeCloud() {
         return C.ack ? Promise.resolve() : new Promise(() => {});
     };
     const doc = id => ({
-        id, set: v => write([[id, v]]),
+        id, set: (v, o) => write([[id, o && o.merge ? { ...(C.queue[id] || C.server[id]), ...v } : v]]),
         get: async () => {
             if (C.offline(id)) throw Object.assign(new Error('client is offline'), { code: 'unavailable' });
             const v = id in C.queue ? C.queue[id] : C.server[id];

@@ -296,14 +296,70 @@ function getSubstitutes(exName) {
     return defaultSubstitutes(exName);
 }
 
-function isExOrVariationDone(originalName, plannedNames = null) {
-    if (state.completedExInSession.includes(originalName)) return true;
-    // וריאציה שהושלמה "מכסה" את התרגיל רק אם היא לא תרגיל מתוכנן בפני עצמו באימון —
-    // אחרת אימון שכולל שני תרגילים מאותה קבוצת תחליפים ידלג על השני
-    return getSubstitutes(originalName).some(varName =>
-        state.completedExInSession.includes(varName) &&
-        (!plannedNames || !plannedNames.includes(varName))
-    );
+// SESSIONPLAN-START — בלוק טהור, נבדק ב-test/session-plan.test.js (אל תסיר את הסמנים)
+// תוכנית האימון כפי שהיא מתבצעת עכשיו: סדר והחלפות חלים על הסשן בלבד, ו-state.workouts
+// נשאר התוכנית השמורה. planOrder = { sig, idx:[אינדקסים בתוכנית] }, planSlots = { [אינדקס בתוכנית]:
+// { of, names } }. אינדקסים ולא עותקים — כדי ששחזור סשן ועריכת יעדים לא ייצרו תוכנית שנייה.
+// sig/of: אם התוכנית נערכה באמצע אימון, סדר או החלפה שלא מתאימים לה כבר מתעלמים.
+const MAIN_SUB_SETS = 3;
+function _itemSig(item) {
+    if (!item) return '';
+    return item.type === 'cluster' ? '[' + (item.exercises || []).map(e => e.name).join('+') + ']' : (item.name || item.type || '');
+}
+// מחליף: מנוחה וטווח חזרות עוברים, משקל יעד/RIR/אחוזים לא. מחליף של Main הוא תרגיל רגיל.
+function _substituteItem(item, name) {
+    const out = { name };
+    ['restTime', 'repMin', 'repMax', 'targetReps', 'dropSet', 'dropPct'].forEach(k => { if (item && item[k] !== undefined) out[k] = item[k]; });
+    out.sets = item && item.isMain ? MAIN_SUB_SETS : (item ? item.sets : undefined);
+    return out;
+}
+function _sessionOrder(plan, order) {
+    const n = plan.length;
+    const ok = order && Array.isArray(order.idx) && order.idx.length === n && order.sig === plan.map(_itemSig).join('|');
+    return ok ? order.idx.slice() : plan.map((_, i) => i);
+}
+function _sessionPlanOf(plan, order, slots) {
+    plan = Array.isArray(plan) ? plan : [];
+    return _sessionOrder(plan, order).map(i => {
+        const item = plan[i], sl = slots && slots[i];
+        if (!sl || sl.of !== _itemSig(item)) return item;
+        if (item.type === 'cluster') {
+            return Object.assign({}, item, { exercises: sl.names.map(n => (item.exercises || []).find(e => e.name === n) || { name: n }) });
+        }
+        return sl.names[0] === item.name ? item : _substituteItem(item, sl.names[0]);
+    });
+}
+// SESSIONPLAN-END
+
+function _rawPlan() { return (state.workouts && state.type && state.workouts[state.type]) || []; }
+function _sessionPlan() { return _sessionPlanOf(_rawPlan(), state.planOrder, state.planSlots); }
+function _resetSessionPlan() { state.planOrder = null; state.planSlots = {}; }
+
+// רישום מה בוצע בפועל במשבצת הנוכחית. שם המקור = ביטול ההחלפה.
+function _setPlanSlot(names) {
+    const plan = _rawPlan();
+    const i = _sessionOrder(plan, state.planOrder)[state.exIdx];
+    if (i === undefined) return;
+    if (!state.planSlots) state.planSlots = {};
+    state.planSlots[i] = { of: _itemSig(plan[i]), names };
+}
+
+function _swapSessionOrder(a, b) {
+    const plan = _rawPlan();
+    const idx = _sessionOrder(plan, state.planOrder);
+    if (state.planSlots) delete state.planSlots[idx[a]];   // התרגיל שנדחה חוזר לשמו המקורי
+    [idx[a], idx[b]] = [idx[b], idx[a]];
+    state.planOrder = { sig: plan.map(_itemSig).join('|'), idx };
+}
+
+// פריט התוכנית שחל על התרגיל exName במשבצת הנוכחית. null = לא בזרימת התוכנית.
+function _planItemFor(exName) {
+    if (state.isFreestyle || state.isExtraPhase || state.isInterruption) return null;
+    const item = state.clusterMode
+        ? (state.activeCluster && state.activeCluster.exercises[state.clusterIdx])
+        : _sessionPlan()[state.exIdx];
+    if (!item || item.type === 'cluster' || item.type === 'cardio') return null;
+    return item.name === exName ? item : _substituteItem(item, exName);
 }
 
 // ─── UTILITY ───────────────────────────────────────────────────────────────
@@ -384,6 +440,9 @@ let state = {
     cardio: null,       // אימון אירובי פעיל (v19.13) — ראה מקטע CARDIO
     exNotes: {},        // { [exName]: 'הערה שתקפה לכל הסטים בתרגיל' }
     setCues: {},        // { [cueLabel]: bool } — מצב התגיות של הסט הנוכחי בלבד
+    // סדר והחלפות של האימון הנוכחי בלבד — ראה SESSIONPLAN
+    planOrder: null,
+    planSlots: {},
     cuesKey: ''         // מזהה הסט שאליו setCues שייך — מונע איפוס ברינדור חוזר
 };
 
@@ -906,7 +965,7 @@ const WatchBridge = {
     // (ה-proxy בעליו) — לכן מסוננים כאן כדי שהטלפון לא ידרוס/ישכפל אותם.
     _buildPayload() {
         this._ensureSetIds();
-        const plan = (state.workouts && state.type && state.workouts[state.type]) || [];
+        const plan = _sessionPlan();   // כולל מחליפים וסדר הסשן — השעון מציג את מה שמתבצע
         return {
             active: true, sessionId: state.liveSessionId,
             startedAt: state.workoutStartTime || state.liveSessionId,
@@ -1398,6 +1457,7 @@ function _abandonWorkout() {
 
     state.log = [];
     state.completedExInSession = [];
+    _resetSessionPlan();
     state.isFreestyle = false;
     state.isExtraPhase = false;
     state.isInterruption = false;
@@ -1498,6 +1558,7 @@ function handleBackClick() {
         // "הוסף תרגיל" באמצע אימון — ביטול חוזר למסלול, לא נוטש את האימון
         if (state.isInterruption) {
             state.isInterruption = false;
+            state.currentExName = '';   // אחרת תרגיל שנבחר ובוטל נפתח במשבצת של התוכנית
             _doBack(currentScreen);
             return;
         }
@@ -2579,7 +2640,17 @@ function openWorkoutPlanSheet(workoutName) {
 function openCurrentPlanSheet() {
     if (!state.type || !state.workouts[state.type]) return;
 
-    const workoutList = state.workouts[state.type];
+    // שורה לכל תרגיל, לפי המשבצת ולא לפי שם: משבצת שעברנו — בוצעה, גם אם בוצע בה מחליף או סבב
+    const rows = [];
+    _sessionPlan().forEach((item, idx) => {
+        if (item.type === 'cardio') return;
+        const live = item.type === 'cluster' && idx === state.exIdx && state.clusterMode && !state.isExtraPhase ? state.activeCluster : null;
+        const src = live || item;
+        (item.type === 'cluster' ? (src.exercises || []) : [item]).forEach(ex => rows.push({
+            item: src, ex, isDone: idx < state.exIdx || (item.type !== 'cluster' && state.completedExInSession.includes(ex.name)),
+            here: idx === state.exIdx && !state.isInterruption
+        }));
+    });
 
     const setsCountMap = {};
     state.log.forEach(entry => {
@@ -2587,12 +2658,8 @@ function openCurrentPlanSheet() {
         setsCountMap[entry.exName] = (setsCountMap[entry.exName] || 0) + 1;
     });
 
-    const doneCount = state.completedExInSession.length;
-    let totalCount = 0;
-    workoutList.forEach(item => {
-        if (item.type === 'cluster') totalCount += item.exercises.length;
-        else totalCount++;
-    });
+    const doneCount = rows.filter(r => r.isDone).length;
+    const totalCount = rows.length;
 
     const progressPct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
@@ -2614,63 +2681,58 @@ function openCurrentPlanSheet() {
     let shownCurrent = false;
     let shownUpcoming = false;
 
-    workoutList.forEach(item => {
-        const exercises = item.type === 'cluster' ? item.exercises : [item];
+    rows.forEach(({ item, ex, isDone, here }) => {
+        num++;
+        const exName = ex.name;
+        const isCurrent = here && exName === state.currentExName && !isDone;
+        const isMain = item.isMain && item.type !== 'cluster';
+        const exData = state.exercises.find(e => e.name === exName);
+        let totalSets = isMain
+            ? (exData && exData.sets ? exData.sets.length : (item.sets || 0))
+            : (item.type === 'cluster' ? (item.rounds || 1) : (item.sets || (exData && exData.sets ? exData.sets.length : 0)));
+        // Cut: תצוגת תרגיל מיין מוגבלת ל-4 סטים — תואם את הקאפ בפועל
+        if (isMain && totalSets > CUT_MAIN_SET_CAP && _cutCapMainActive()) totalSets = CUT_MAIN_SET_CAP;
+        const doneSets = setsCountMap[exName] || 0;
+        const muscles = exData ? (exData.muscles || []).join(', ') : '';
+        const exTM = isMain ? _displayTM(exName) : null;
+        const tmBadgeHtml = exTM != null ? `<span class="plan-tm-badge">TM ${exTM}kg</span>` : '';
 
-        exercises.forEach(ex => {
-            num++;
-            const exName = ex.name;
-            const isDone = state.completedExInSession.includes(exName);
-            const isCurrent = (exName === state.currentExName) && !isDone;
-            const isMain = item.isMain && item.type !== 'cluster';
-            const exData = state.exercises.find(e => e.name === exName);
-            let totalSets = isMain
-                ? (exData && exData.sets ? exData.sets.length : (item.sets || 0))
-                : (item.type === 'cluster' ? 1 : (item.sets || (exData && exData.sets ? exData.sets.length : 0)));
-            // Cut: תצוגת תרגיל מיין מוגבלת ל-4 סטים — תואם את הקאפ בפועל
-            if (isMain && totalSets > CUT_MAIN_SET_CAP && _cutCapMainActive()) totalSets = CUT_MAIN_SET_CAP;
-            const doneSets = setsCountMap[exName] || 0;
-            const muscles = exData ? (exData.muscles || []).join(', ') : '';
-            const exTM = isMain ? _displayTM(exName) : null;
-            const tmBadgeHtml = exTM != null ? `<span class="plan-tm-badge">TM ${exTM}kg</span>` : '';
+        if (isDone && !shownDone) { html += `<div class="plan-section-label">הושלמו</div>`; shownDone = true; }
+        if (isCurrent && !shownCurrent) { html += `<div class="plan-section-label">עכשיו</div>`; shownCurrent = true; }
+        if (!isDone && !isCurrent && !shownUpcoming) { html += `<div class="plan-section-label">הבאים</div>`; shownUpcoming = true; }
 
-            if (isDone && !shownDone) { html += `<div class="plan-section-label">הושלמו</div>`; shownDone = true; }
-            if (isCurrent && !shownCurrent) { html += `<div class="plan-section-label">עכשיו</div>`; shownCurrent = true; }
-            if (!isDone && !isCurrent && !shownUpcoming) { html += `<div class="plan-section-label">הבאים</div>`; shownUpcoming = true; }
+        let dotClass = 'dot-upcoming';
+        let itemClass = '';
+        let rightHtml = '';
 
-            let dotClass = 'dot-upcoming';
-            let itemClass = '';
-            let rightHtml = '';
+        if (isDone) {
+            dotClass = 'dot-done';
+            itemClass = 'plan-done';
+            rightHtml = `<span class="plan-done-check"><span class="material-symbols-outlined">check</span></span><span class="plan-sets-done">${doneSets} סטים</span>`;
+        } else if (isCurrent) {
+            dotClass = 'dot-current';
+            itemClass = 'plan-current';
+            rightHtml = doneSets > 0
+                ? `<span class="plan-sets-done">סט ${doneSets + 1}/${totalSets}</span>`
+                : `<span class="plan-sets-done">${totalSets} סטים</span>`;
+        } else {
+            if (isMain) { dotClass = 'dot-main'; itemClass = 'plan-main'; }
+            rightHtml = `<span class="plan-sets-done">${totalSets} סטים</span>`;
+        }
 
-            if (isDone) {
-                dotClass = 'dot-done';
-                itemClass = 'plan-done';
-                rightHtml = `<span class="plan-done-check"><span class="material-symbols-outlined">check</span></span><span class="plan-sets-done">${doneSets} סטים</span>`;
-            } else if (isCurrent) {
-                dotClass = 'dot-current';
-                itemClass = 'plan-current';
-                rightHtml = doneSets > 0
-                    ? `<span class="plan-sets-done">סט ${doneSets + 1}/${totalSets}</span>`
-                    : `<span class="plan-sets-done">${totalSets} סטים</span>`;
-            } else {
-                if (isMain) { dotClass = 'dot-main'; itemClass = 'plan-main'; }
-                rightHtml = `<span class="plan-sets-done">${totalSets} סטים</span>`;
-            }
-
-            html += `
-                <div class="plan-ex-item ${itemClass}">
-                    <div class="plan-ex-num">${num}</div>
-                    <div class="plan-ex-dot ${dotClass}"></div>
-                    <div class="plan-ex-info">
-                        <div class="plan-ex-name ${isDone ? 'name-done' : ''}">${escapeHtml(exName)}</div>
-                        ${muscles ? `<div class="plan-ex-meta">${muscles}</div>` : ''}
-                    </div>
-                    <div class="plan-ex-right">
-                        ${isMain && !isDone ? `<span class="plan-main-badge">MAIN</span>${tmBadgeHtml}` : ''}
-                        ${rightHtml}
-                    </div>
-                </div>`;
-        });
+        html += `
+            <div class="plan-ex-item ${itemClass}">
+                <div class="plan-ex-num">${num}</div>
+                <div class="plan-ex-dot ${dotClass}"></div>
+                <div class="plan-ex-info">
+                    <div class="plan-ex-name ${isDone ? 'name-done' : ''}">${escapeHtml(exName)}</div>
+                    ${muscles ? `<div class="plan-ex-meta">${muscles}</div>` : ''}
+                </div>
+                <div class="plan-ex-right">
+                    ${isMain && !isDone ? `<span class="plan-main-badge">MAIN</span>${tmBadgeHtml}` : ''}
+                    ${rightHtml}
+                </div>
+            </div>`;
     });
 
     body.innerHTML = html;
@@ -2715,6 +2777,7 @@ function selectWorkout(t) {
     if (typeof isCardioWorkout === 'function' && isCardioWorkout(t)) { startCardio(t); return; }
     _minEndWorkout();
     state.type = t; state.exIdx = 0; state.log = []; state.derivedUsed = {};
+    _resetSessionPlan();
     state.completedExInSession = []; state.isFreestyle = false; state.isExtraPhase = false; state.isInterruption = false;
     state.cardio = null;
     state.workoutStartTime = Date.now();
@@ -2728,18 +2791,14 @@ function selectWorkout(t) {
 // ─── FLOW CONTROL (while-loop, no recursion) ───────────────────────────────
 
 function checkFlow() {
-    const workoutList = state.workouts[state.type] || [];
+    const workoutList = _sessionPlan();
 
-    // כל שמות התרגילים המתוכננים באימון (כולל תרגילי קלאסטר) —
-    // כדי שהשלמת תרגיל מתוכנן לא תדלג על וריאציה שלו שמתוכננת גם היא
-    const plannedNames = workoutList.flatMap(item =>
-        item.type === 'cluster' ? (item.exercises || []).map(e => e.name) : [item.name]
-    );
-
+    // מדלגים רק על תרגיל שבוצע בשמו. תחליף מכסה את המשבצת שבה בוצע בלבד — דילוג על
+    // תרגיל מתוכנן אחר כי בוצע תחליף שלו היה מעלים אותו בלי הודעה.
     while (
         state.exIdx < workoutList.length &&
         workoutList[state.exIdx].type !== 'cluster' &&
-        isExOrVariationDone(workoutList[state.exIdx].name, plannedNames)
+        state.completedExInSession.includes(workoutList[state.exIdx].name)
     ) {
         state.exIdx++;
     }
@@ -2830,12 +2889,14 @@ function showConfirmScreen(forceExName = null) {
         if (state.clusterMode) {
             currentPlanItem = state.activeCluster && state.activeCluster.exercises[state.clusterIdx];
         } else {
-            currentPlanItem = (state.workouts[state.type] || [])[state.exIdx];
+            currentPlanItem = _sessionPlan()[state.exIdx];
         }
         // exIdx מחוץ לטווח (חזרה ממסך "להוסיף תרגילים?") — לא לקרוס על .name
         // סבב שעוד לא נפתח (חזרה מתרגיל שהוסף לפניו) — checkFlow פותח אותו
         if (!currentPlanItem || (currentPlanItem.type === 'cluster' && !state.clusterMode)) { checkFlow(); return; }
         exName = currentPlanItem.name;
+    } else {
+        currentPlanItem = _planItemFor(exName);   // שם מפורש (החלפה, "חזור", שחזור) — היעדים עדיין חלים
     }
 
     const exData = state.exercises.find(e => e.name === exName);
@@ -2851,7 +2912,7 @@ function showConfirmScreen(forceExName = null) {
     document.getElementById('confirm-ex-name').innerText = exData.name;
     const configDiv = document.getElementById('confirm-ex-config');
     const eyebrow = document.getElementById('confirm-ex-eyebrow');
-    const planList = state.workouts[state.type] || [];
+    const planList = _rawPlan();
     const isPlanFlow = !!currentPlanItem && !state.clusterMode && !state.isFreestyle && !state.isExtraPhase && !state.isInterruption;
     eyebrow.innerText = isPlanFlow ? `התרגיל הבא · ${state.exIdx + 1} מתוך ${planList.length}` : 'התרגיל הבא';
 
@@ -2959,7 +3020,7 @@ function confirmExercise(doEx) {
             targetSets = 1;
             isMain = false;
         } else {
-            const planItem = state.workouts[state.type][state.exIdx];
+            const planItem = _planItemFor(state.currentExName);
             if (planItem) {
                 isMain = planItem.isMain;
                 targetSets = planItem.sets;
@@ -4795,7 +4856,7 @@ function getNextExerciseName() {
     // הגישה הישירה זרקה TypeError בסיום כל סט אחרון, ולכן זנב _advanceAfterSet
     // (עצירת הטיימר, _syncDropUI, updateLiveViewContent) לא רץ ומסך ה-Live "נתקע"
     if (state.isFreestyle) return "בחירת תרגיל";
-    const list = state.workouts[state.type] || [];
+    const list = _sessionPlan();
     if (state.exIdx < list.length - 1) return list[state.exIdx + 1].name;
     return "סיום אימון";
 }
@@ -4914,6 +4975,8 @@ function addExtraRound() {
 }
 
 function finishCluster() {
+    // הסבב כפי שבוצע (כולל החלפות וסדר פנימי) — לגיליון "תרגילים באימון"
+    if (state.activeCluster && !state.isExtraPhase) _setPlanSlot((state.activeCluster.exercises || []).map(e => e.name));
     state.clusterMode = false; state.activeCluster = null;
     document.getElementById('ui-main').classList.remove('cluster');
     if (state.isExtraPhase) {
@@ -5113,6 +5176,7 @@ function startFreestyle() {
     if (_minBlocked()) return;
     _minEndWorkout();
     state.type = 'Freestyle'; state.log = []; state.completedExInSession = []; state.derivedUsed = {};
+    _resetSessionPlan();
     state.isFreestyle = true; state.isExtraPhase = false; state.isInterruption = false;
     state.workoutStartTime = Date.now();
     state.sessionElapsedSecs = 0;
@@ -5252,7 +5316,7 @@ function _renderSwapMenu(searchVal) {
     const container = document.getElementById('swap-container');
     container.innerHTML = "";
 
-    const workoutList = state.workouts[state.type];
+    const workoutList = _sessionPlan();
     /** חיפוש תרגיל מ-state לפי שם — לקבלת muscles */
     const findEx = (name) => state.exercises.find(e => e.name === name);
 
@@ -5290,6 +5354,7 @@ function _renderSwapMenu(searchVal) {
             card.onclick = () => {
                 if (inCluster) { _applyClusterSwap(vName); return; }
                 state.currentExName = vName;
+                _setPlanSlot([vName]);
                 state.historyStack.pop();
                 showConfirmScreen(vName);
             };
@@ -5334,9 +5399,7 @@ function _renderSwapMenu(searchVal) {
                 card.className = "ex-card";
                 card.innerHTML = buildExCardInner(item.name, exData ? exData.muscles : []);
                 card.onclick = () => {
-                    const currentItem = state.workouts[state.type][state.exIdx];
-                    state.workouts[state.type][state.exIdx] = state.workouts[state.type][idx];
-                    state.workouts[state.type][idx] = currentItem;
+                    _swapSessionOrder(state.exIdx, idx);
                     state.historyStack.pop();
                     showConfirmScreen();
                 };
@@ -5364,6 +5427,7 @@ function _renderSwapMenu(searchVal) {
         card.onclick = () => {
             if (inCluster) { _applyClusterSwap(ex.name); return; }
             state.currentExName = ex.name;
+            _setPlanSlot([ex.name]);
             state.currentEx = deepClone(ex);
             if (!state.currentEx.sets || state.currentEx.sets.length === 0) {
                 state.currentEx.sets = [{ w: 20, r: 10 }, { w: 20, r: 10 }, { w: 20, r: 10 }];
@@ -5455,14 +5519,11 @@ function _returnToClusterMain() {
     StorageManager.saveSessionState();
 }
 
-// _applyClusterSwap — מחליף את התרגיל שבאינדקס הנוכחי בסבב. יעדי התרגיל הישן
-// אינם עוברים לחדש (משקל/חזרות שלו חסרי משמעות עבורו); זמן המנוחה של המקטע נשמר.
+// _applyClusterSwap — מחליף את התרגיל שבאינדקס הנוכחי בסבב. מה עובר למחליף: ראה _substituteItem.
 function _applyClusterSwap(newName) {
     if (!state.clusterMode || !state.activeCluster) return;
     const prev = state.activeCluster.exercises[state.clusterIdx] || {};
-    const replacement = { name: newName };
-    if (prev.restTime) replacement.restTime = prev.restTime;
-    state.activeCluster.exercises[state.clusterIdx] = replacement;
+    state.activeCluster.exercises[state.clusterIdx] = _substituteItem(prev, newName);
 
     if (!_rebindClusterCurrentEx()) {
         state.activeCluster.exercises[state.clusterIdx] = prev;   // גלגול לאחור
@@ -7025,7 +7086,7 @@ let _editingRestEx = null;
 function openExerciseSettings() {
     const planItem = state.clusterMode
         ? state.activeCluster.exercises[state.clusterIdx]
-        : state.workouts[state.type][state.exIdx];
+        : _rawPlan()[_sessionOrder(_rawPlan(), state.planOrder)[state.exIdx]];
     _editingRestEx = planItem;
 
     document.getElementById('ex-settings-title').innerText = `הגדרות: ${state.currentExName}`;
@@ -11174,7 +11235,7 @@ function _fitLiveRingText(el) {
 
 // סטים מתוכננים — אותו חישוב כמו גיליון "תרגילים באימון" (מיין לפי sets של התרגיל, Cut cap, סבב × סבבים)
 function _livePlannedSets() {
-    const list = (state.workouts && state.type && state.workouts[state.type]) || [];
+    const list = _sessionPlan();
     let total = 0;
     list.forEach(item => {
         if (item.type === 'cluster') {
@@ -11693,6 +11754,7 @@ function startCardio(name) {
     state.isFreestyle = false; state.isExtraPhase = false; state.isInterruption = false;
     state.clusterMode = false; state.activeCluster = null;
     state.log = []; state.completedExInSession = []; state.exIdx = 0;
+    _resetSessionPlan();
     state.cardio = {
         plan: name, mode: cfg.mode,
         rounds: cfg.rounds, workSec: cfg.workSec, restSec: cfg.restSec, prepSec: cfg.prepSec,

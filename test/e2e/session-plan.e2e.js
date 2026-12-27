@@ -1,0 +1,51 @@
+/* החלפת תרגיל והחלפת סדר באימון (v19.23.8). הרצה: כמו minimize.e2e.js — שרת על 8765 ו-PW=נתיב ל-playwright */
+const { chromium } = require(process.env.PW || 'playwright');
+let bad = 0; const ok = (c, n, i) => { if (!c) bad++; console.log(`${c ? '✓' : '✗'} ${n}${c ? '' : ' ' + JSON.stringify(i)}`); };
+(async () => {
+  const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  ctx.setDefaultTimeout(5000);
+  const p = await ctx.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
+  const w = () => p.waitForTimeout(350);
+  const go = async () => { await p.goto('http://localhost:8765/', { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(1200); };
+  const st = () => p.evaluate(() => ({ scr: _activeScreenId(), name: state.currentExName, idx: state.exIdx, ex: state.currentEx && { rest: state.currentEx.restTime, mn: state.currentEx.repMin, tw: state.currentEx.targetWeight, n: (state.currentEx.sets || []).length, calc: state.currentEx.isCalc }, card: document.getElementById('confirm-ex-target').innerText, pill: document.getElementById('confirm-ex-config').innerText }));
+  const sheet = async () => { const r = await p.evaluate(() => { openCurrentPlanSheet(); const x = [...document.querySelectorAll('#workout-plan-sheet-body .plan-ex-item')].map(e => (e.className.match(/plan-(done|current)/) || ['', 'next'])[1] + ':' + e.querySelector('.plan-ex-name').textContent); closePlanSheet(); return x; }); await w(); return r; };
+  const pick = async n => { await p.evaluate(() => openSwapMenu()); await w(); await p.evaluate(n => { const c = [...document.querySelectorAll('#swap-container .ex-card')].filter(e => e.textContent.includes(n)); c[c.length - 1].click(); }, n); await w(); };
+  const saved = () => p.evaluate(() => JSON.stringify(state.workouts['בדיקה']));
+  await go();
+  const M = 'Bench Press (Main)', A = 'Arnold Press', Y = 'Dumbbell Shoulder Press', X = 'Machine Press', S = 'Leg Press';
+  const have = await p.evaluate(n => n.map(x => state.exercises.some(e => e.name === x)), [M, A, Y, X, S]);
+  ok(have.every(Boolean), 'תרגילי הבדיקה קיימים במאגר', have);
+  await p.evaluate(([M, A, Y, S]) => {
+    state.workouts['בדיקה'] = [{ name: M, isMain: true, sets: 5, restTime: 180 }, { name: A, sets: 2, restTime: 75, repMin: 6, repMax: 9, targetWeight: 22 }, { name: Y, sets: 2 }, { type: 'cluster', rounds: 1, clusterRest: 5, exercises: [{ name: S }, { name: state.exercises.find(e => !e.isCalc && ![M, A, Y, S].includes(e.name)).name }] }];
+    StorageManager.saveData(StorageManager.KEY_DB_WORKOUTS, state.workouts); StorageManager.saveExerciseTM(M, 100); selectWeek(2); selectWorkout('בדיקה');
+  }, [M, A, Y, S]); await w();
+  const plan0 = await saved();
+  await pick(S); let s = await st();
+  ok(s.name === S && s.ex.rest === 180 && !s.pill && /3/.test(s.card), 'מחליף של Main: תרגיל רגיל עם המנוחה של המקור', s);
+  await p.evaluate(() => confirmExercise(true)); await w(); s = await st();
+  ok(s.scr === 'ui-main' && s.ex.n === 3 && !s.ex.calc, 'בלי מסך 1RM ובלי אחוזים, 3 סטים', s);
+  await p.evaluate(() => handleBackClick()); await w(); s = await st();
+  ok(s.scr === 'ui-confirm' && s.name === S && s.ex.rest === 180, '"חזור" שומר את המחליף והיעדים', s);
+  await pick(M); s = await st(); ok(/MAIN/.test(s.pill), 'בחירה חוזרת במקור — שוב Main', s);
+  await p.evaluate(() => openSwapMenu()); await w();
+  await p.evaluate(A => { const l = [...document.querySelectorAll('#swap-container > *')]; const i = l.findIndex(e => e.textContent === 'החלף סדר עם תרגיל אחר'); l.slice(i + 1).find(e => e.textContent.includes(A)).click(); }, A); await w();
+  s = await st(); ok(s.name === A && s.ex.rest === 75 && s.ex.tw === 22, 'החלפת סדר: התרגיל הבא עם יעדיו', s);
+  ok(await saved() === plan0, 'התוכנית השמורה לא השתנתה', await saved());
+  await p.evaluate(() => openSwapMenu()); await w(); await p.evaluate(() => handleBackClick()); await w();
+  s = await st(); ok(s.name === A && s.ex.rest === 75 && s.ex.mn === 6 && /22/.test(s.card), '"חזור" מרשימת ההחלפה — היעדים נשארים', s);
+  await pick(X); let sh = await sheet(); ok(sh[0] === 'current:' + X && sh[1] === 'next:' + M, 'הגיליון מציג את המחליף כנוכחי', sh);
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+  await go(); if (await p.evaluate(() => _activeScreenId() !== 'ui-confirm')) { await p.evaluate(() => restoreSession()); await w(); }
+  s = await st(); ok(s.name === X && s.ex.rest === 75 && s.ex.mn === 6 && s.ex.tw === undefined, 'סגירה ופתיחה: המחליף, המנוחה והטווח; בלי משקל יעד', s);
+  await p.evaluate(() => { confirmExercise(true); finishCurrentExercise(); }); await w();
+  s = await st(); ok(s.name === M && s.idx === 1, 'אחריו ה-Main שנדחה', s);
+  await p.evaluate(() => finishCurrentExercise()); await w();
+  s = await st(); ok(s.name === Y, `${Y} לא דולג אף ש-${X} הוא תחליף שלו`, s);
+  await p.evaluate(() => finishCurrentExercise()); await w();
+  await p.evaluate(() => confirmExercise(true)); await w(); await p.evaluate(() => finishCluster()); await w();
+  sh = await sheet(); ok(sh.length === 5 && sh.every(x => x.startsWith('done:')), 'בסוף הכול מסומן כבוצע, כולל הסבב', sh);
+  await p.evaluate(() => { _abandonWorkout(); selectWorkout('בדיקה'); }); await w();
+  s = await st(); ok(s.name === M, 'אימון חדש נפתח בסדר המקורי', s);
+  ok(!errs.length, 'בלי שגיאות', errs);
+  await b.close(); console.log(bad ? `${bad} נכשלו` : 'הכל עבר'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e.message); process.exit(1); });

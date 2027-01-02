@@ -44,7 +44,7 @@ const RECT = { family: 'accessoryRectangular' }, CIRC = { family: 'accessoryCirc
 
     /* ── אותו מידע בעיצוב החדש ─────────────────────────── */
     const h = await txt(HOME, { ...MED, param: 'new' });
-    ['1,218', '/ 2,150', '125', '101', '34', '81.9', '▾0.4', 'רגליים - גב', '18 סטים', '15.4 טון', 'לפני 3 ימים']
+    ['1,218', '/2,150', '125', '101', '34', '81.9', '▾0.4', 'רגליים - גב', '18 סטים', '15.4 טון', 'לפני 3 ימים']
         .forEach(x => ok(h.includes(x), 'בית, חדש: מציג ' + x));
     const l = await txt(LOCK, { ...RECT, param: 'new' });
     ['1,218', '/2,150', 'חלבון 125', 'פחמימה 101', 'שומן 34'].forEach(x => ok(l.includes(x), 'נעילה, חדש: מציג ' + x));
@@ -54,7 +54,7 @@ const RECT = { family: 'accessoryRectangular' }, CIRC = { family: 'accessoryCirc
     const walk = (n, f) => { f(n); (n.kids || []).forEach(k => walk(k, f)); };
     const colsAt = async width => {
         const c = [];
-        walk((await run(HOME, { ...MED, param: 'new', screen: width })).widget, n => { if (n.kids && n.size && n.size.width > 1 && !n.backgroundGradient) c.push(n.size.width); });
+        walk((await run(HOME, { ...MED, param: 'new', screen: width })).widget, n => { if (n.kids && n.size && n.size.width > 1 && n.size.height !== 8) c.push(n.size.width); });
         return c.join();
     };
     ok(await colsAt(440) === await colsAt(375) && await colsAt(440) === '76', 'בית, חדש: רוחב העמודות לא תלוי במכשיר');

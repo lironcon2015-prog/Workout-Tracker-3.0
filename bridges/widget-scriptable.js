@@ -15,7 +15,7 @@
  *    לחיצה ארוכה על הווידג'ט → Edit Widget → Script: "GYMPRO Widget".
  *
  * ── שני עיצובים ────────────────────────────────────────────────────────────
- * ▶ פותח תפריט: "קיים" (ברירת המחדל) או "חדש" (Apple Fitness). אפשר גם לקבוע
+ * ▶ פותח תפריט: "קיים" (ברירת המחדל) או "חדש" (אותה פריסה, מלוטשת). אפשר גם לקבוע
  * לווידג'ט מסוים בשדה Parameter: new / classic. הקוד של שניהם נשאר כאן.
  *
  * ── למה אין כאן מצב "זכוכית" ──────────────────────────────────────────────
@@ -45,16 +45,10 @@ const C = {
     accent: '#0A84FF', success: '#30D158', danger: '#ff453a',
     p: '#8FB0C9', c: '#C3A874', f: '#C594A6'
 };
-// ── טוקני העיצוב החדש (docs/plans/APPLE_FITNESS_REDESIGN.md) ──
-const N = {
-    bg: '#1C1C1E', text: '#FFFFFF', dim: '#98989F', line: '#FFFFFF',
-    food: '#FF2D55', food2: '#FF5C7C', weight: '#409CFF', workout: '#B5FF2B',
-    success: '#30D158', danger: '#FF453A'
-};
 const col = (h, a) => a === undefined ? new Color(h) : new Color(h, a);
 
 // ── שני עיצובים, בחירה בלי לערוך קוד ──
-// 'classic' = העיצוב הקיים (ברירת המחדל). 'new' = העיצוב בשפת Apple Fitness.
+// 'classic' = העיצוב הקיים (ברירת המחדל). 'new' = אותה פריסה, מלוטשת.
 // סדר: שדה Parameter של הווידג'ט ("new" / "classic") ← הבחירה מהתפריט שנפתח
 // ב-▶ (נשמרת ב-Keychain, שורדת הדבקה של גרסה חדשה) ← classic.
 const KC_DESIGN = 'gympro_widget_design_home';
@@ -117,7 +111,7 @@ else { const cached = readSnapCache(); if (cached) snap = cached; }
 snap = normalizeForToday(snap);
 
 const w = new ListWidget();
-w.backgroundColor = col(DESIGN === 'new' ? N.bg : C.bg);
+w.backgroundColor = col(C.bg);
 if (TAP_URL) w.url = TAP_URL;
 w.setPadding(13, 15, 13, 15);
 // בקשת רענון צפופה (5 דק') — iOS לא מתחייב אבל מתקרב אליה כשיש תקציב.
@@ -271,65 +265,81 @@ function buildWidget(w, s) {
 }
 
 // ═══════════════ העיצוב החדש ═══════════════
-// הפריסה של ווידג'ט Fitness: טבעת אחת, ולידה שלוש שורות — אכילה, משקל, אימון.
-// 🔴 אין כאן רוחב מחושב. הגרסה הראשונה חילקה את המאקרו לעמודות קבועות לפי
-// mediumWidgetWidth(), שהיא הערכה: כשהווידג'ט האמיתי צר ממנה התוכן גולש ונחתך.
-// כאן רק הטבעת בגודל קבוע; השורות נמתחות לרוחב שנשאר, ובכל שורה הערך צמוד
-// לטבעת והפרט המשני לקצה השני — שני קווי יישור בלבד.
+// הפריסה, הצבעים והמידע של העיצוב הקיים, עם טקסט גדול יותר ויישור מדויק.
+// בתחתית שתי השורות של המשקל ושל האימון יושבות זו מול זו (בקיים: שלוש מול שתיים).
 function buildWidgetNew(w, s) {
     const n = s.nutrition || {};
-    const H = Math.min(Device.screenSize().width, Device.screenSize().height) >= 428 ? 120 : 108;
-    // גופן אחד (Rounded) ושני תפקידים: ערך, וטקסט משני שתמיד באותו גודל
-    const sub = Font.mediumRoundedSystemFont(13);
-    w.setPadding(16, 16, 16, 16);
+    const sub = Font.semiboldRoundedSystemFont(12);
+    w.setPadding(15, 17, 15, 17);
+
+    // ── כותרת ──
+    const head = w.addStack();
+    head.layoutHorizontally(); head.centerAlignContent();
+    put(head, 'עודכן ' + fmtStamp(s.generated), Font.mediumRoundedSystemFont(10.5), C.dim);
+    head.addSpacer();
+    put(head, 'GYMPRO ELITE', Font.heavyRoundedSystemFont(10.5), C.dim);
+    w.addSpacer(7);
+
+    // ── קלוריות ומאקרו ──
+    const k = w.addStack();
+    k.layoutHorizontally(); k.bottomAlignContent();
+    [['F', n.fat, C.f], ['C', n.carbs, C.c], ['P', n.protein, C.p]].forEach((m, i) => {   // LTR: ראשון = שמאל
+        if (i) k.addSpacer(10);
+        put(onBaseline(k, 28, 15), String(Math.round(m[1] || 0)), Font.boldRoundedSystemFont(15), C.text, 0.8);
+        k.addSpacer(3);
+        put(onBaseline(k, 28, 12), m[0], Font.heavyRoundedSystemFont(12), m[2]);
+    });
+    k.addSpacer();
+    put(onBaseline(k, 28, 12), (n.kcalTarget > 0 ? '\u200F/ ' + fmtNum(n.kcalTarget) + ' ' : '') + 'קק"ל', sub, C.dim, 0.8);
+    k.addSpacer(4);
+    put(k, fmtNum(n.calories), Font.heavyRoundedSystemFont(28), C.text, 0.8);
+    w.addSpacer(5);
+    addProgressBar(w, n.kcalTarget > 0 ? Math.min(1, n.calories / n.kcalTarget) : 0, 6, 34);
     w.addSpacer();
-    const row = w.addStack();
-    row.layoutHorizontally(); row.centerAlignContent();
-    const info = row.addStack();
-    info.layoutVertically(); info.size = new Size(0, H);   // גובה הטבעת, כדי שהקצוות יתיישרו
 
-    // ── אכילה ──
-    const k = info.addStack();
-    k.layoutHorizontally(); k.bottomAlignContent(); k.addSpacer();
-    put(onBaseline(k, 25, 13), (n.kcalTarget > 0 ? '\u200F/' + fmtNum(n.kcalTarget) + ' ' : '') + 'קק"ל', sub, N.food, 0.7);
-    k.addSpacer(3);
-    put(k, fmtNum(n.calories), Font.boldRoundedSystemFont(25), N.food);
-    // מחרוזת עברית אחת: bidi מסדר אותה לבד, והיא מתכווצת כיחידה במקום להיחתך
-    putRight(info, s.staleDay ? 'עודכן ' + fmtStamp(s.generated) : macroLine(n), sub, N.dim, 0.7);
-    info.addSpacer();
-
-    // ── משקל ──
-    const wt = info.addStack();
-    wt.layoutHorizontally(); wt.bottomAlignContent();
-    const delta = s.weight ? s.weight.weekDelta : 0;
-    if (delta) {
-        // אותו כלל סמנטי של העיצוב הקיים (deltaColor), בגווני הפלטה החדשה
-        const c = deltaColor(delta, n.state);
-        put(onBaseline(wt, 20, 13), 'בשבוע', sub, N.dim);
-        wt.addSpacer(3);
-        put(onBaseline(wt, 20, 13), signed(delta), sub, c === C.success ? N.success : c === C.danger ? N.danger : N.dim);
-    }
-    wt.addSpacer();
-    if (s.weight) {
-        put(onBaseline(wt, 20, 13), 'ק"ג', sub, N.weight);
-        wt.addSpacer(3);
-        put(wt, String(s.weight.current), Font.boldRoundedSystemFont(20), N.weight);
-    } else put(wt, 'אין שקילות', sub, N.dim);
-    info.addSpacer();
-
-    // ── אימון אחרון ──
-    const wo = info.addStack();
-    wo.layoutHorizontally(); wo.centerAlignContent();
+    // ── [אימון | מפריד | ספארקליין | משקל] — משקל בקצה הימני ──
+    const bottom = w.addStack();
+    bottom.layoutHorizontally(); bottom.centerAlignContent();
+    const wo = bottom.addStack();
+    wo.layoutVertically(); wo.spacing = 2.3;
     if (s.workout) {
-        put(wo, agoText(s.workout.timestamp), sub, N.dim);
-        wo.addSpacer();
-        wo.addSpacer(8);
-        put(wo, s.workout.type, Font.semiboldRoundedSystemFont(17), N.workout, 0.7);
-    } else { wo.addSpacer(); put(wo, 'אין אימונים עדיין', sub, N.dim); }
+        if (s.weight) wo.setPadding(6, 0, 0, 0);   // משווה גובה לעמודת המשקל — קווי הבסיס של שתי השורות זהים
+        putRight(wo, s.workout.type, Font.heavyRoundedSystemFont(16), C.text, 0.7);
+        putRight(wo, workoutMeta(s.workout), sub, C.dim, 0.7);
+    } else putRight(wo, 'אין אימונים עדיין', sub, C.dim);
+    bottom.addSpacer(10);
+    const sep = bottom.addStack();
+    sep.size = new Size(1, 38);
+    sep.backgroundColor = col(C.sep, 0.14);
+    bottom.addSpacer(10);
 
-    row.addSpacer(16);
-    row.addImage(ringImage(n.calories || 0, n.kcalTarget || 0)).imageSize = new Size(H, H);
-    w.addSpacer();
+    if (!s.weight) { put(bottom, 'אין שקילות', sub, C.dim); return; }
+    if ((s.weight.points || []).length >= 2) {
+        bottom.addImage(sparkline(s.weight.points)).imageSize = new Size(54, 19);
+        bottom.addSpacer(8);
+    }
+    const cur = String(s.weight.current), delta = s.weight.weekDelta;
+    const wt = bottom.addStack();
+    wt.layoutVertically(); wt.spacing = 1;
+    // רוחב לפי מספר הספרות: בלעדיו iOS חולק את השורה שווה בשווה ושם האימון מתכווץ
+    wt.size = new Size(34 + 14 * cur.replace('.', '').length, 0);
+    const v = wt.addStack();
+    v.layoutHorizontally(); v.bottomAlignContent(); v.addSpacer();
+    put(onBaseline(v, 22, 12), 'ק"ג', sub, C.dim);
+    v.addSpacer(3);
+    put(v, cur, Font.heavyRoundedSystemFont(22), C.text, 0.8);
+    const d = wt.addStack();
+    d.layoutHorizontally(); d.addSpacer();
+    put(d, 'בשבוע', sub, C.dim);
+    d.addSpacer(3);
+    put(d, delta ? (delta > 0 ? '▴' : '▾') + Math.abs(delta).toFixed(1) : '0.0', Font.heavyRoundedSystemFont(12), deltaColor(delta, n.state));
+}
+// אימון אירובי מגיע בלי סטים ובלי נפח — לא מציגים "0 סטים"
+function workoutMeta(o) {
+    const parts = [agoText(o.timestamp)];
+    if (o.sets) parts.push(o.sets + ' סטים');
+    if (o.volume) parts.push(o.volume >= 1000 ? (o.volume / 1000).toFixed(1) + ' טון' : o.volume + ' ק"ג');
+    return parts.filter(Boolean).join(' · ');
 }
 // Scriptable מיישר לתחתית התיבה ולא לקו הבסיס, ולכן טקסט קטן נראה שקוע ליד מספר
 // גדול. ההפרש הוא הפרש ה-descent של שני הגדלים.
@@ -337,10 +347,6 @@ function onBaseline(stack, big, small) {
     const c = stack.addStack();
     c.setPadding(0, 0, (big - small) * 0.21, 0);
     return c;
-}
-function macroLine(n) {
-    return [['חלבון', n.protein], ['פחמימה', n.carbs], ['שומן', n.fat]]
-        .map(m => m[0] + ' ' + Math.round(m[1] || 0)).join('\u2002');
 }
 function put(stack, str, font, hex, minScale) {
     const t = stack.addText(str);
@@ -353,42 +359,6 @@ function putRight(stack, str, font, hex, minScale) {
     row.layoutHorizontally(); row.addSpacer();
     return put(row, str, font, hex, minScale);
 }
-// LRM: בלעדיו הסימן עלול לקפוץ לצד השני של המספר בשורה עברית
-function signed(d) { return '\u200E' + (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1) + '\u200E'; }
-// הקשת = שרשרת עיגולים מלאים (ל-Path ב-Scriptable אין addArc). בלי יעד אין
-// אחוז להציג, ולכן הטבעת נשארת ריקה עם קו.
-function ringImage(kcal, target) {
-    const S = 660, LW = 84, R = (S - LW) / 2 - 2;
-    const ctx = new DrawContext();
-    ctx.size = new Size(S, S); ctx.opaque = false; ctx.respectScreenScale = false;
-    const arc = (deg, colorAt) => {
-        for (let a = 0; a <= deg; a += 1.2) {
-            const t = (a - 90) * Math.PI / 180;
-            ctx.setFillColor(colorAt(a / 360));
-            ctx.fillEllipse(new Rect(S / 2 + R * Math.cos(t) - LW / 2, S / 2 + R * Math.sin(t) - LW / 2, LW, LW));
-        }
-    };
-    const pct = target > 0 ? kcal / target : 0;
-    arc(360, () => col('#4A2029'));              // אטום: עיגולים חופפים עם alpha היו מצטברים
-    if (pct > 0) arc(360 * Math.min(1, pct), t => col(mix(N.food, N.food2, t)));
-    const left = target - kcal;
-    const num = (str, y, h, font, hex) => {
-        ctx.setFont(font); ctx.setTextColor(col(hex));
-        ctx.drawTextInRect(str, new Rect(LW, y, S - 2 * LW, h));
-    };
-    ctx.setTextAlignedCenter();
-    if (target > 0) {
-        const big = fmtNum(Math.abs(left));
-        num(big, 212, 170, Font.boldRoundedSystemFont(big.length > 3 ? 138 : 160), N.text);
-        num(left >= 0 ? 'נותרו' : 'מעל היעד', 386, 90, Font.mediumRoundedSystemFont(left >= 0 ? 72 : 62), N.dim);
-    } else num('בלי יעד', 285, 100, Font.mediumRoundedSystemFont(72), N.dim);
-    return ctx.getImage();
-}
-function mix(a, b, t) {
-    const ch = (h, i) => parseInt(h.substr(1 + i * 2, 2), 16);
-    return '#' + [0, 1, 2].map(i => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, '0')).join('');
-}
-
 // ═══════════════ עזרים ═══════════════
 function addMacro(stack, tag, val, color) {
     const st = stack.addStack();
@@ -412,9 +382,8 @@ function mediumWidgetWidth() {
 // ה-track ברוחב גמיש (Size עם 0) + spacer פנימי — נמתח מעצמו לכל רוחב הווידג'ט,
 // בכל מכשיר, בלי לנחש מידות. רק אורך המילוי מחושב מהערכת הרוחב (אי-דיוק זניח).
 // לא DrawContext — שם fillPath() ממלא רק path שנוסף ב-addPath (באג שקט אם שוכחים).
-function addProgressBar(w, pct) {
-    const BAR_H = 5;
-    const estW = mediumWidgetWidth() - 30;   // הערכה לאורך המילוי בלבד
+function addProgressBar(w, pct, BAR_H = 5, inset = 30) {
+    const estW = mediumWidgetWidth() - inset;   // הערכה לאורך המילוי בלבד
     const track = w.addStack();
     track.size = new Size(0, BAR_H);   // רוחב 0 = גמיש; ה-spacer שבפנים ממתח אותו עד הקצוות
     track.cornerRadius = BAR_H / 2;
@@ -435,8 +404,7 @@ function addProgressBar(w, pct) {
 }
 
 // ספארקליין — קו + נקודת קצה עם טבעת רקע (כמו במוקאפ, בלי מילוי שטח)
-// הצבעים הם פרמטר: ברירת המחדל היא העיצוב הקיים
-function sparkline(points, lineHex = C.accent, bgHex = C.bg) {
+function sparkline(points) {
     const W = 222, H = 78, PAD = 12;   // 3x מגודל התצוגה (74x26pt)
     const ctx = new DrawContext();
     ctx.size = new Size(W, H); ctx.opaque = false; ctx.respectScreenScale = false;
@@ -453,14 +421,14 @@ function sparkline(points, lineHex = C.accent, bgHex = C.bg) {
             i === 0 ? line.move(pt) : line.addLine(pt);
         });
         ctx.addPath(line);
-        ctx.setStrokeColor(col(lineHex)); ctx.setLineWidth(5.5);
+        ctx.setStrokeColor(col(C.accent)); ctx.setLineWidth(5.5);
         ctx.strokePath();
 
         // נקודת הערך האחרון (בצד ימין של הגרף) — עם טבעת בצבע הרקע
         const lx = x(points.length - 1), ly = y(points[points.length - 1]);
-        ctx.setFillColor(col(bgHex));
+        ctx.setFillColor(col(C.bg));
         ctx.fillEllipse(new Rect(lx - 10, ly - 10, 20, 20));
-        ctx.setFillColor(col(lineHex));
+        ctx.setFillColor(col(C.accent));
         ctx.fillEllipse(new Rect(lx - 6.5, ly - 6.5, 13, 13));
     }
     return ctx.getImage();

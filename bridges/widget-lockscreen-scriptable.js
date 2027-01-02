@@ -32,8 +32,8 @@
  * 4. הקש על הווידג'ט שנוסף → Script: "GYMPRO Lock", When Interacting: Run Script.
  *
  * ── שני עיצובים ────────────────────────────────────────────────────────────
- * ▶ פותח תפריט: "קיים" (ברירת המחדל) או "חדש" — מספרים גדולים, שמות מאקרו
- * בעברית, ועיגול משקל בגודל הטבעת. אפשר גם לקבוע לווידג'ט מסוים בשדה
+ * ▶ פותח תפריט: "קיים" (ברירת המחדל) או "חדש" — אותו גופן ואותם גדלים
+ * בשלושת החלקים, שמות מאקרו בעברית, ועיגול משקל בגודל הטבעת. אפשר גם לקבוע לווידג'ט מסוים בשדה
  * Parameter: new / classic, ובעיגול המשקל: weight new / weight classic.
  * שורת ה-inline ומלבן המשקל זהים בשני העיצובים.
  *
@@ -64,6 +64,13 @@ const TAP_URL = '';
 // ── שכבות בהירות (במקום צבעים — vibrancy זורק צבע ומשאיר alpha) ──
 const A = { full: 1, mid: 0.72, soft: 0.5, dim: 0.38, track: 0.2 };
 const w_ = a => new Color('#ffffff', a);
+
+// ── סולם הגופן של העיצוב החדש ──
+// 🔴 שלושת החלקים יושבים בשורה אחת ונקראים כווידג'ט אחד: לכולם אותו גופן, אותו
+// גודל לערך ואותו גודל לטקסט המשני — בנקודות, לא באחוזים מהעיגול. שינוי כאן בלבד.
+const LOCK = { num: 19, sub: 11.5, subA: 0.85 };
+const lockNum = k => Font.boldRoundedSystemFont(LOCK.num * (k || 1));
+const lockSub = k => Font.semiboldRoundedSystemFont(LOCK.sub * (k || 1));
 
 // ── שני עיצובים, בחירה בלי לערוך קוד ──
 // 'classic' = העיצוב הקיים (ברירת המחדל). 'new' = העיצוב בשפת Apple Fitness.
@@ -402,41 +409,34 @@ function buildRectangularNew(w, s) {
     w.addSpacer();
     const top = w.addStack();
     top.layoutHorizontally(); top.bottomAlignContent();
-    if (isStale(s.generated)) put(top, fmtTime(s.generated), Font.mediumSystemFont(9), A.soft);
+    if (isStale(s.generated)) put(onBaseline(top, LOCK.num, LOCK.sub), fmtTime(s.generated), lockSub(), A.soft);
     top.addSpacer();
-    put(top, 'קק"ל', Font.semiboldSystemFont(11), A.full);
-    top.addSpacer(4);
-    put(top, fmtNum(kcal), Font.boldRoundedSystemFont(19), A.full);
-    if (target > 0) put(top, '/' + fmtNum(target), Font.semiboldRoundedSystemFont(12), A.mid);
-    w.addSpacer(2);
-    addBar(w, target > 0 ? Math.min(1, kcal / target) : 0, 6);
+    put(onBaseline(top, LOCK.num, LOCK.sub), (target > 0 ? '\u200F/' + fmtNum(target) + ' ' : '') + 'קק"ל', lockSub(), LOCK.subA);
+    top.addSpacer(3);
+    put(top, fmtNum(kcal), lockNum(), A.full);
     w.addSpacer(3);
+    addBar(w, target > 0 ? Math.min(1, kcal / target) : 0, 6);
+    w.addSpacer(5);
+    // מחרוזת אחת שמתכווצת כיחידה. שלוש עמודות עם יעדים מילאו 153 מתוך 160 נק' ונחתכו
     const row = w.addStack();
-    row.layoutHorizontally();
-    [['שומן', n.fat, n.fatTarget], ['פחמימה', n.carbs, n.carbsTarget], ['חלבון', n.protein, n.proteinTarget]]
-        .forEach((m, i) => {                     // LTR: ראשון = שמאל
-            if (i) row.addSpacer();
-            const c = row.addStack();
-            c.layoutVertically();
-            // רוחב קבוע לפי התוכן: עמודות גמישות היו מקבלות שליש שווה, ו-"168/170" נחתך
-            const chars = String(Math.round(m[1] || 0)).length, tch = m[2] > 0 ? 1 + String(Math.round(m[2])).length : 0;
-            c.size = new Size(Math.max(38, Math.ceil(2 + 8 * chars + 6.3 * tch)), 0);
-            const l = c.addStack(); l.layoutHorizontally(); l.addSpacer();
-            put(l, m[0], Font.mediumSystemFont(10.5), 0.85);
-            const v = c.addStack(); v.layoutHorizontally(); v.bottomAlignContent(); v.addSpacer();
-            put(v, String(Math.round(m[1] || 0)), Font.boldRoundedSystemFont(13), A.full);
-            if (m[2] > 0) put(v, '/' + Math.round(m[2]), Font.semiboldRoundedSystemFont(10), A.mid);
-        });
+    row.layoutHorizontally(); row.addSpacer();
+    put(row, [['חלבון', n.protein], ['פחמימה', n.carbs], ['שומן', n.fat]]
+        .map(m => m[0] + ' ' + Math.round(m[1] || 0)).join('\u2002'), lockSub(), LOCK.subA);
     w.addSpacer();
+}
+// Scriptable מיישר לתחתית התיבה ולא לקו הבסיס, ולכן טקסט קטן נראה שקוע ליד מספר
+// גדול. ההפרש הוא הפרש ה-descent של שני הגדלים.
+function onBaseline(stack, big, small) {
+    const c = stack.addStack();
+    c.setPadding(0, 0, (big - small) * 0.21, 0);
+    return c;
 }
 function circularImageNew(pct, big, lbl, SZ) {
     return discImage(SZ, (ctx, S) => {
-        const LW = Math.round(S * 0.11), R = (S - LW) / 2 - Math.round(S * 0.02);
+        const K = S / SZ, LW = Math.round(S * 0.085), R = (S - LW) / 2 - Math.round(S * 0.02);
         strokeTrack(ctx, S / 2, S / 2, R, LW, w_(0.28));
         if (pct > 0) strokeArc(ctx, S / 2, S / 2, R, LW, 360 * pct, w_(A.full));
-        // "1,832" רחב ב-40% מ-"932" — בגודל אחד לשניהם הוא היה נוגע בטבעת
-        discText(ctx, S, big, Font.boldRoundedSystemFont(Math.round(S * (big.length > 3 ? 0.215 : 0.27))), A.full, 0.27, 0.32);
-        discText(ctx, S, lbl, Font.semiboldSystemFont(Math.round(S * (lbl.length > 6 ? 0.1 : 0.135))), 0.85, 0.57, 0.18);
+        discPair(ctx, S, K, big, lbl);
     });
 }
 // עיגול המשקל מצויר כתמונה באותו קנבס של הטבעת, ולא עם רקע ה-accessory של
@@ -448,11 +448,9 @@ function buildWeightCircularNew(w, s) {
         const P = Math.round(S * 0.02);
         ctx.setFillColor(w_(0.18));
         ctx.fillEllipse(new Rect(P, P, S - 2 * P, S - 2 * P));
-        if (!wt) { discText(ctx, S, 'אין שקילות', Font.semiboldSystemFont(Math.round(S * 0.12)), 0.85, 0.42, 0.18); return; }
-        const cur = String(wt.current), d = wt.weekDelta || 0;
-        discText(ctx, S, cur, Font.boldRoundedSystemFont(Math.round(S * (cur.length > 4 ? 0.25 : 0.31))), A.full, 0.17, 0.36);
-        discText(ctx, S, d ? (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1) : '0.0', Font.semiboldRoundedSystemFont(Math.round(S * 0.165)), 0.9, 0.51, 0.2);
-        discText(ctx, S, 'ק"ג', Font.semiboldSystemFont(Math.round(S * 0.13)), 0.85, 0.69, 0.18);
+        const d = wt ? wt.weekDelta || 0 : 0;
+        discPair(ctx, S, S / SZ, wt ? String(wt.current) : '\u2013',
+            !wt ? 'משקל' : d ? '\u200E' + (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1) + '\u200E' : 'ק"ג');
     });
     w.addSpacer();
     const row = w.addStack();
@@ -460,6 +458,11 @@ function buildWeightCircularNew(w, s) {
     row.addImage(im).imageSize = new Size(SZ, SZ);
     row.addSpacer();
     w.addSpacer();
+}
+// ערך + פרט אחד, באותו מקום בדיוק בשני העיגולים. K = פיקסלי קנבס לנקודה
+function discPair(ctx, S, K, num, sub) {
+    discText(ctx, S, num, lockNum(K), A.full, 0.27, 0.34);
+    discText(ctx, S, sub, lockSub(sub.length > 6 ? K * 0.8 : K), LOCK.subA, 0.56, 0.22);
 }
 function discImage(SZ, draw) {
     const S = SZ * 6;                            // ראה circularImage: הקטנה תמיד חדה

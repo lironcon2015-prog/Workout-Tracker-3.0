@@ -432,13 +432,7 @@ function buildRectangularNew(w, s) {
 function circularImageNew(pct, big, lbl, SZ) {
     return discImage(SZ, (ctx, S) => {
         const LW = Math.round(S * 0.11), R = (S - LW) / 2 - Math.round(S * 0.02);
-        // המסלול הוא קו אחד ולא strokeArc: שם עיגולים שקופים חופפים ומצטברים
-        // ללבן כמעט מלא, והטבעת נראית מלאה בכל אחוז.
-        const track = new Path();
-        track.addEllipse(new Rect(S / 2 - R, S / 2 - R, 2 * R, 2 * R));
-        ctx.addPath(track);
-        ctx.setStrokeColor(w_(0.28)); ctx.setLineWidth(LW);
-        ctx.strokePath();
+        strokeTrack(ctx, S / 2, S / 2, R, LW, w_(0.28));
         if (pct > 0) strokeArc(ctx, S / 2, S / 2, R, LW, 360 * pct, w_(A.full));
         // "1,832" רחב ב-40% מ-"932" — בגודל אחד לשניהם הוא היה נוגע בטבעת
         discText(ctx, S, big, Font.boldRoundedSystemFont(Math.round(S * (big.length > 3 ? 0.215 : 0.27))), A.full, 0.27, 0.32);
@@ -524,7 +518,7 @@ function circularImage(pct, big, lbl, SZ) {
     const ctx = new DrawContext();
     ctx.size = new Size(S, S); ctx.opaque = false; ctx.respectScreenScale = false;
 
-    strokeArc(ctx, S / 2, S / 2, R, LW, 360, w_(A.track));
+    strokeTrack(ctx, S / 2, S / 2, R, LW, w_(A.track));
     if (pct > 0) strokeArc(ctx, S / 2, S / 2, R, LW, 360 * pct, w_(A.full));
 
     ctx.setTextAlignedCenter();
@@ -536,6 +530,15 @@ function circularImage(pct, big, lbl, SZ) {
     ctx.drawTextInRect(lbl, new Rect(S * 0.06, S * 0.590, S * 0.88, S * 0.15));
 
     return ctx.getImage();
+}
+// המסלול המלא הוא קו אחד ולא strokeArc: שם עיגולים שקופים חופפים ומצטברים
+// ללבן כמעט מלא, והטבעת נראית מלאה בכל אחוז.
+function strokeTrack(ctx, cx, cy, r, width, color) {
+    const p = new Path();
+    p.addEllipse(new Rect(cx - r, cy - r, 2 * r, 2 * r));
+    ctx.addPath(p);
+    ctx.setStrokeColor(color); ctx.setLineWidth(width);
+    ctx.strokePath();
 }
 function strokeArc(ctx, cx, cy, r, width, sweepDeg, color) {
     ctx.setFillColor(color);

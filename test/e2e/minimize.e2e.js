@@ -139,7 +139,8 @@ async function tabs(p) { for (const t of ['archive', 'analytics', 'bodylog', 'wo
   await startStrength(p, 1);
   before = await snap(p);
   await uiMinimize(p);
-  await p.click('.wk-card-1'); await p.waitForTimeout(300);
+  // בעיצוב החדש כרטיסי השבוע הם סגמנט, ו"אימון אחר" הוא הכניסה לבחירה
+  await p.click(await p.isVisible('.wk-card-1') ? '.wk-card-1' : '#ap-next button:text-is("אימון אחר")'); await p.waitForTimeout(300);
   s = await snap(p);
   ok(s.confirmOpen && s.screen === 'ui-week', 'לחיצה על שבוע 1: הודעת חסימה, לא עוברים לבחירת אימון');
   ok(s.log === before.log && s.min, 'הלוג לא נמחק והאימון עדיין ממוזער');
@@ -170,7 +171,7 @@ async function tabs(p) { for (const t of ['archive', 'analytics', 'bodylog', 'wo
   await ev(p, () => resetAndStartTimer(2));
   await uiMinimize(p);
   s = await snap(p);
-  ok(/^מנוחה \d\d:\d\d$/.test(s.pillSub), 'הפס מציג ספירת מנוחה: ' + s.pillSub);
+  ok(/^(מנוחה )?\d\d:\d\d$/.test(s.pillSub), 'הפס מציג ספירת מנוחה: ' + s.pillSub);
   await p.waitForTimeout(2600);
   s = await snap(p);
   ok(s.pillDone && s.pillSub === 'המנוחה הסתיימה', 'בסוף המנוחה הפס מסמן "המנוחה הסתיימה"');
@@ -272,8 +273,8 @@ async function tabs(p) { for (const t of ['archive', 'analytics', 'bodylog', 'wo
   console.log('\n— S15 פריט "מזער" לא מוצג כשאסור');
   ({ ctx, p } = await fresh(b));
   await ev(p, (t) => { selectWeek(1); selectWorkout(t); }, CARDIO); await p.waitForTimeout(300);
-  await p.click('#btn-workout-menu'); await p.waitForTimeout(150);
-  ok(!(await p.isVisible('#wq-minimize-item')), 'מסך ההכנה לאירובי: אין "מזער"');
+  await p.click(await p.isVisible('#btn-workout-menu') ? '#btn-workout-menu' : '#ap-more'); await p.waitForTimeout(150);
+  ok(await p.isVisible('#workout-quick-menu') && !(await p.isVisible('#wq-minimize-item')), 'מסך ההכנה לאירובי: אין "מזער"');
   await ctx.close();
 
   console.log('\n— S16 מחזור מלא: מזעור → חזרה → עוד סט → מזעור → הריגה → שחזור');

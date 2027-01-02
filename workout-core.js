@@ -2060,6 +2060,7 @@ function openSettings() {
     if (typeof syncLiveModeToggle === 'function') syncLiveModeToggle();
     if (typeof syncHomeCardToggle === 'function') syncHomeCardToggle();
     if (typeof syncThemePicker === 'function') syncThemePicker();
+    if (typeof syncDesignPicker === 'function') syncDesignPicker();
     if (typeof syncMacroSplitSetting === 'function') syncMacroSplitSetting();
     const _st = document.getElementById('sound-toggle');
     if (_st) _st.checked = soundEnabled;
@@ -11698,7 +11699,9 @@ function getStoredColorTheme() {
 function applyColorTheme(themeId, el) {
     if (!COLOR_THEMES.includes(themeId)) themeId = COLOR_THEME_DEFAULT;
     const root = document.documentElement;
-    if (themeId === 'obsidian') root.removeAttribute('data-theme');
+    // בעיצוב החדש הערכה קבועה (design-apple.css); הבחירה של המשתמש נשמרת וחוזרת עם העיצוב הקיים
+    if (root.getAttribute('data-design') === 'apple') root.setAttribute('data-theme', 'chrome');
+    else if (themeId === 'obsidian') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', themeId);
 
     // שמירה — רק אם נקראה מאינטראקציה (יש el) או שהערך השתנה

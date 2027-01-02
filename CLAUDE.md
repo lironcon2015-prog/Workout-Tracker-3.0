@@ -293,8 +293,8 @@ version.json: { "version": "19.MINOR.PATCH" }
 | `bridges/health-nutrition-bridge.gs` | Google Apps Script — גשר תזונה מ-Apple Health (קיצור דרך דוחף, האפליקציה מושכת) |
 | `bridges/backup-bridge.gs` | Google Apps Script — גשר גיבוי שבועי: מקבל גיבוי מלא ושולח לאימייל (MailApp) |
 | `bridges/widget-bridge.gs` | Google Apps Script — גשר ווידג'ט: האפליקציה דוחפת snapshot, ווידג'ט Scriptable מושך |
-| `bridges/widget-scriptable.js` | סקריפט Scriptable — ווידג'ט מסך הבית ל-iOS (תזונה+מאקרו, משקל+מגמה, אימון אחרון). ללא רקע שקוף: ווידג'ט צד-שלישי שאינו צובע את עצמו מקבל מיכל מערכת לבן ואטום, לא Liquid Glass — נוסה ונפסל |
-| `bridges/widget-lockscreen-scriptable.js` | סקריפט Scriptable — ווידג'ט מסך הנעילה ל-iOS (accessoryCircular/Rectangular/Inline). אותו גשר ו-snapshot; רינדור מונוכרומטי (vibrancy) — היררכיה ב-alpha בלבד. שדה Parameter של הווידג'ט בוחר תוכן: ריק=תזונה, `weight`=ריבוע/מלבן משקל |
+| `bridges/widget-scriptable.js` | סקריפט Scriptable — ווידג'ט מסך הבית ל-iOS (תזונה+מאקרו, משקל+מגמה, אימון אחרון). שני עיצובים (`classic` ברירת מחדל / `new`) — תפריט ב-▶ או Parameter; נבדק ב-`test/widget-designs.test.js`. ללא רקע שקוף: ווידג'ט צד-שלישי שאינו צובע את עצמו מקבל מיכל מערכת לבן ואטום, לא Liquid Glass — נוסה ונפסל |
+| `bridges/widget-lockscreen-scriptable.js` | סקריפט Scriptable — ווידג'ט מסך הנעילה ל-iOS (accessoryCircular/Rectangular/Inline). אותו גשר ו-snapshot; רינדור מונוכרומטי (vibrancy) — היררכיה ב-alpha בלבד. שדה Parameter של הווידג'ט בוחר תוכן: ריק=תזונה, `weight`=ריבוע/מלבן משקל; ועיצוב: `new`/`classic` |
 | `bridges/photo-bridge.gs` | Google Apps Script — גשר תמונות התקדמות: upload/get/list/del מול תיקיית Drive פרטית; וגם coachWrite/coachCheck לנתוני המאמן |
 | `coach-drive-logic.js` | סנכרון נתוני מאמן לדרייב (`GymPro Coach Data`): 8 קבצי JSON מ-`_buildUnifiedSections` + `workouts_log` (Google Doc: טקסט `_archiveCopyText` בלי סיכום מאמן), חלונות ב-`COACH_DRIVE_WINDOWS`, hash לכל קובץ, readme אחרון. דרך גשר התמונות |
 | `bridges/watch-bridge.gs` | Google Apps Script — גשר אפל-ווטש: אימון חי מהשעון (Shortcuts) ל-Firestore `live_session` |

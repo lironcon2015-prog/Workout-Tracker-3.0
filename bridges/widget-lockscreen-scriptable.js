@@ -31,6 +31,12 @@
  *    הווידג'טים (מתחת לשעון, או השורה הצרה מעליו) → בחר Scriptable.
  * 4. הקש על הווידג'ט שנוסף → Script: "GYMPRO Lock", When Interacting: Run Script.
  *
+ * ── שני עיצובים ────────────────────────────────────────────────────────────
+ * ▶ פותח תפריט: "קיים" (ברירת המחדל) או "חדש" — מספרים גדולים, שמות מאקרו
+ * בעברית, ועיגול משקל בגודל הטבעת. אפשר גם לקבוע לווידג'ט מסוים בשדה
+ * Parameter: new / classic, ובעיגול המשקל: weight new / weight classic.
+ * שורת ה-inline ומלבן המשקל זהים בשני העיצובים.
+ *
  * אפשר להוסיף את שלוש הפריסות במקביל — אותו סקריפט משרת את כולן.
  * iOS מרענן ווידג'טים כל ~15-30 דק'; הנתונים טריים כמו השימוש האחרון באפליקציה.
  * ==========================================================================*/
@@ -58,6 +64,31 @@ const TAP_URL = '';
 // ── שכבות בהירות (במקום צבעים — vibrancy זורק צבע ומשאיר alpha) ──
 const A = { full: 1, mid: 0.72, soft: 0.5, dim: 0.38, track: 0.2 };
 const w_ = a => new Color('#ffffff', a);
+
+// ── שני עיצובים, בחירה בלי לערוך קוד ──
+// 'classic' = העיצוב הקיים (ברירת המחדל). 'new' = העיצוב בשפת Apple Fitness.
+// סדר: שדה Parameter של הווידג'ט ("new" / "classic") ← הבחירה מהתפריט שנפתח
+// ב-▶ (נשמרת ב-Keychain, שורדת הדבקה של גרסה חדשה) ← classic.
+const KC_DESIGN = 'gympro_widget_design_lock';
+const PARAMS = (args.widgetParameter || '').trim().toLowerCase().split(/\s+/);
+if (config.runsInApp) await chooseDesign();
+const DESIGN = activeDesign();
+
+function activeDesign() {
+    if (PARAMS.includes('new') || PARAMS.includes('חדש')) return 'new';
+    if (PARAMS.includes('classic') || PARAMS.includes('קיים')) return 'classic';
+    return Keychain.contains(KC_DESIGN) && Keychain.get(KC_DESIGN) === 'new' ? 'new' : 'classic';
+}
+async function chooseDesign() {
+    const a = new Alert();
+    a.title = 'עיצוב הווידג\'ט';
+    a.message = 'פעיל עכשיו: ' + (activeDesign() === 'new' ? 'חדש' : 'קיים');
+    a.addAction('קיים');
+    a.addAction('חדש');
+    a.addCancelAction('בלי שינוי');
+    const i = await a.presentAlert();
+    if (i >= 0) Keychain.set(KC_DESIGN, i === 1 ? 'new' : 'classic');
+}
 
 // מפתחות ה-Keychain שבהם נשמרים אישורי הגשר אחרי איתור מוצלח.
 // חייבים להיות מוגדרים לפני קריאת resolveCreds() — const אינו hoisted (TDZ).
@@ -98,9 +129,8 @@ const EMPTY_MSG = netFail ? 'אין חיבור — ננסה ברענון הבא'
 // ── בחירת התוכן: לפי גודל הווידג'ט + שדה Parameter בהגדרות הווידג'ט ──
 // אותו סקריפט משרת את כל הריבועים; "weight" בשדה Parameter הופך את הריבוע
 // לריבוע משקל במקום טבעת הקלוריות. ריק/כל ערך אחר = תזונה.
-const param = (args.widgetParameter || '').trim().toLowerCase();
 let family = config.widgetFamily;
-let isWeight = (param === 'weight' || param === 'משקל');
+let isWeight = PARAMS.includes('weight') || PARAMS.includes('משקל');
 if (!family) {                                  // בעורך אין family — לפי PREVIEW
     family = (PREVIEW === 'ring' || PREVIEW === 'weight') ? 'accessoryCircular'
            : PREVIEW === 'inline' ? 'accessoryInline' : 'accessoryRectangular';
@@ -116,10 +146,10 @@ widget.refreshAfterDate = new Date(Date.now() + 5 * 60000);
 if (!creds) {
     buildNoCreds(widget, family);
 } else if (family === 'accessoryCircular') {
-    if (isWeight) buildWeightCircular(widget, snap);
+    if (isWeight) (DESIGN === 'new' ? buildWeightCircularNew : buildWeightCircular)(widget, snap);
     else {
         if (ACCESSORY_BG) widget.addAccessoryWidgetBackground = true;
-        buildCircular(widget, snap);
+        buildCircular(widget, snap, DESIGN === 'new' ? circularImageNew : circularImage);
     }
 } else if (family === 'accessoryInline') {
     buildInline(widget, snap);
@@ -130,7 +160,7 @@ if (!creds) {
         widget.setPadding(12, 14, 12, 14);
     }
     if (isWeight) buildWeightRectangular(widget, snap);
-    else buildRectangular(widget, snap);
+    else (DESIGN === 'new' && snap ? buildRectangularNew : buildRectangular)(widget, snap);
 }
 
 Script.setWidget(widget);
@@ -213,7 +243,7 @@ function buildNoCreds(w, fam) {
 // Scriptable ממופה לאותו container background, ולכן פשוט לא צויר: הטקסט הופיע
 // והטבעת נעלמה. הפתרון: הכל תמונה אחת (טבעת + טקסט) שנוספת ב-addImage.
 // תמונות foreground כן מרונדרות — ה-alpha שלהן משמש כמסכת vibrancy.
-function buildCircular(w, s) {
+function buildCircular(w, s, draw) {
     const n = (s && s.nutrition) || {};
     const target = n.kcalTarget || 0;
     const kcal = n.calories || 0;
@@ -226,7 +256,7 @@ function buildCircular(w, s) {
     const row = w.addStack();
     row.layoutHorizontally();
     row.addSpacer();
-    const im = row.addImage(circularImage(pct, big, lbl, SZ));
+    const im = row.addImage(draw(pct, big, lbl, SZ));
     im.imageSize = new Size(SZ, SZ);
     row.addSpacer();
     w.addSpacer();
@@ -360,6 +390,96 @@ function buildWeightRectangular(w, s) {
     w.addSpacer();
 }
 
+// ═══════════════ העיצוב החדש ═══════════════
+// אותו מידע, אותן מסגרות. ההיררכיה עדיין ב-alpha ובגודל בלבד (vibrancy).
+function buildRectangularNew(w, s) {
+    const n = s.nutrition || {};
+    const target = n.kcalTarget || 0, kcal = n.calories || 0;
+    const put = (st, str, font, a) => {
+        const t = st.addText(str);
+        t.font = font; t.textColor = w_(a); t.lineLimit = 1; t.minimumScaleFactor = 0.7;
+    };
+    w.addSpacer();
+    const top = w.addStack();
+    top.layoutHorizontally(); top.bottomAlignContent();
+    if (isStale(s.generated)) put(top, fmtTime(s.generated), Font.mediumSystemFont(9), A.soft);
+    top.addSpacer();
+    put(top, 'קק"ל', Font.semiboldSystemFont(11), A.full);
+    top.addSpacer(4);
+    put(top, fmtNum(kcal), Font.boldRoundedSystemFont(19), A.full);
+    if (target > 0) put(top, '/' + fmtNum(target), Font.semiboldRoundedSystemFont(12), A.mid);
+    w.addSpacer(2);
+    addBar(w, target > 0 ? Math.min(1, kcal / target) : 0, 6);
+    w.addSpacer(3);
+    const row = w.addStack();
+    row.layoutHorizontally();
+    [['שומן', n.fat, n.fatTarget], ['פחמימה', n.carbs, n.carbsTarget], ['חלבון', n.protein, n.proteinTarget]]
+        .forEach((m, i) => {                     // LTR: ראשון = שמאל
+            if (i) row.addSpacer();
+            const c = row.addStack();
+            c.layoutVertically();
+            // רוחב קבוע לפי התוכן: עמודות גמישות היו מקבלות שליש שווה, ו-"168/170" נחתך
+            const chars = String(Math.round(m[1] || 0)).length, tch = m[2] > 0 ? 1 + String(Math.round(m[2])).length : 0;
+            c.size = new Size(Math.max(38, Math.ceil(2 + 8 * chars + 6.3 * tch)), 0);
+            const l = c.addStack(); l.layoutHorizontally(); l.addSpacer();
+            put(l, m[0], Font.mediumSystemFont(10.5), 0.85);
+            const v = c.addStack(); v.layoutHorizontally(); v.bottomAlignContent(); v.addSpacer();
+            put(v, String(Math.round(m[1] || 0)), Font.boldRoundedSystemFont(13), A.full);
+            if (m[2] > 0) put(v, '/' + Math.round(m[2]), Font.semiboldRoundedSystemFont(10), A.mid);
+        });
+    w.addSpacer();
+}
+function circularImageNew(pct, big, lbl, SZ) {
+    return discImage(SZ, (ctx, S) => {
+        const LW = Math.round(S * 0.11), R = (S - LW) / 2 - Math.round(S * 0.02);
+        // המסלול הוא קו אחד ולא strokeArc: שם עיגולים שקופים חופפים ומצטברים
+        // ללבן כמעט מלא, והטבעת נראית מלאה בכל אחוז.
+        const track = new Path();
+        track.addEllipse(new Rect(S / 2 - R, S / 2 - R, 2 * R, 2 * R));
+        ctx.addPath(track);
+        ctx.setStrokeColor(w_(0.28)); ctx.setLineWidth(LW);
+        ctx.strokePath();
+        if (pct > 0) strokeArc(ctx, S / 2, S / 2, R, LW, 360 * pct, w_(A.full));
+        // "1,832" רחב ב-40% מ-"932" — בגודל אחד לשניהם הוא היה נוגע בטבעת
+        discText(ctx, S, big, Font.boldRoundedSystemFont(Math.round(S * (big.length > 3 ? 0.215 : 0.27))), A.full, 0.27, 0.32);
+        discText(ctx, S, lbl, Font.semiboldSystemFont(Math.round(S * (lbl.length > 6 ? 0.1 : 0.135))), 0.85, 0.57, 0.18);
+    });
+}
+// עיגול המשקל מצויר כתמונה באותו קנבס של הטבעת, ולא עם רקע ה-accessory של
+// המערכת: במכשיר הרקע יוצא 60pt ליד טבעת של 72pt, והשורה נראית לא אחידה.
+function buildWeightCircularNew(w, s) {
+    const wt = s && s.weight;
+    const SZ = circWidgetSize();
+    const im = discImage(SZ, (ctx, S) => {
+        const P = Math.round(S * 0.02);
+        ctx.setFillColor(w_(0.18));
+        ctx.fillEllipse(new Rect(P, P, S - 2 * P, S - 2 * P));
+        if (!wt) { discText(ctx, S, 'אין שקילות', Font.semiboldSystemFont(Math.round(S * 0.12)), 0.85, 0.42, 0.18); return; }
+        const cur = String(wt.current), d = wt.weekDelta || 0;
+        discText(ctx, S, cur, Font.boldRoundedSystemFont(Math.round(S * (cur.length > 4 ? 0.25 : 0.31))), A.full, 0.17, 0.36);
+        discText(ctx, S, d ? (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1) : '0.0', Font.semiboldRoundedSystemFont(Math.round(S * 0.165)), 0.9, 0.51, 0.2);
+        discText(ctx, S, 'ק"ג', Font.semiboldSystemFont(Math.round(S * 0.13)), 0.85, 0.69, 0.18);
+    });
+    w.addSpacer();
+    const row = w.addStack();
+    row.layoutHorizontally(); row.addSpacer();
+    row.addImage(im).imageSize = new Size(SZ, SZ);
+    row.addSpacer();
+    w.addSpacer();
+}
+function discImage(SZ, draw) {
+    const S = SZ * 6;                            // ראה circularImage: הקטנה תמיד חדה
+    const ctx = new DrawContext();
+    ctx.size = new Size(S, S); ctx.opaque = false; ctx.respectScreenScale = false;
+    ctx.setTextAlignedCenter();
+    draw(ctx, S);
+    return ctx.getImage();
+}
+function discText(ctx, S, str, font, alpha, y, h) {
+    ctx.setFont(font); ctx.setTextColor(w_(alpha));
+    ctx.drawTextInRect(str, new Rect(0, S * y, S, S * h));
+}
+
 // ═══════════════ פריסה 3: שורה מעל השעון ═══════════════
 // שורה אחת, ללא אייקון (כלל הפרויקט: בלי אייקונים דקורטיביים) וללא צבע.
 function buildInline(w, s) {
@@ -429,8 +549,7 @@ function strokeArc(ctx, cx, cy, r, width, sweepDeg, color) {
 
 // פס התקדמות מ-stacks: ה-track ברוחב גמיש (Size עם 0) נמתח לכל רוחב הווידג'ט
 // בכל מכשיר; רק אורך המילוי מחושב מהערכת רוחב (אי-דיוק זניח). המילוי מעוגן ימין (RTL).
-function addBar(w, pct) {
-    const H = 5;
+function addBar(w, pct, H = 5) {
     const estW = rectWidgetWidth();
     const track = w.addStack();
     track.size = new Size(0, H);

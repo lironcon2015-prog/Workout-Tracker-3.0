@@ -1,0 +1,87 @@
+/* ============================================================================
+ * test/widget-designs.test.js — שני עיצובים לווידג'טים של Scriptable
+ * הרצה: node test/widget-designs.test.js   (ללא תלויות, ללא build)
+ *
+ * הסקריפטים רצים רק באייפון, ושגיאה בהם נראית כווידג'ט ריק. הבדיקה מריצה אותם
+ * בסביבה מדומה ומוודאת: העיצוב הקיים הוא ברירת המחדל, המעבר עובד בתפריט
+ * וב-Parameter, שני העיצובים מציגים את אותו מידע, ומצבי קצה אינם זורקים.
+ * ==========================================================================*/
+const path = require('path');
+const { runWidget, texts } = require('./helpers/scriptable-stub.js');
+const HOME = path.join(__dirname, '..', 'bridges', 'widget-scriptable.js');
+const LOCK = path.join(__dirname, '..', 'bridges', 'widget-lockscreen-scriptable.js');
+let failed = 0;
+const ok = (c, name) => { console.log(`${c ? '✓' : '✗'} ${name}`); if (!c) failed++; };
+
+const creds = () => ({ gympro_widget_bridge_url: 'https://example.test/exec', gympro_widget_bridge_token: 'tok-123' });
+const snap = () => ({
+    generated: new Date().toISOString(),
+    nutrition: { calories: 1218, protein: 125, carbs: 101, fat: 34, kcalTarget: 2150, proteinTarget: 180, carbsTarget: 210, fatTarget: 65, state: 'cut' },
+    weight: { current: 81.9, weekDelta: -0.4, points: [82.6, 82.4, 82.5, 82.1, 82.2, 82, 81.9] },
+    workout: { type: 'רגליים - גב', timestamp: Date.now() - 3 * 86400000, sets: 18, volume: 15445 }
+});
+const run = (f, o) => runWidget(f, Object.assign({ snapshot: snap(), keychain: creds() }, o));
+const txt = async (f, o) => texts((await run(f, o)).widget).join(' | ');
+const RECT = { family: 'accessoryRectangular' }, CIRC = { family: 'accessoryCircular' }, MED = { family: 'medium' };
+
+(async () => {
+    /* ── ברירת המחדל ומעבר ─────────────────────────────── */
+    ok((await txt(HOME, MED)).includes('GYMPRO ELITE'), 'בית: בלי בחירה מוצג העיצוב הקיים');
+    ok((await txt(LOCK, RECT)).includes('| P'), 'נעילה: בלי בחירה מוצג העיצוב הקיים');
+    for (const [f, fam, mark, name] of [[HOME, MED, '57%', 'בית'], [LOCK, RECT, 'חלבון', 'נעילה']]) {
+        const kc = creds();
+        await run(f, { keychain: kc, choose: 1 });
+        ok((await txt(f, { ...fam, keychain: kc })).includes(mark), name + ': בחירה בתפריט נשמרת ומגיעה לווידג\'ט');
+        await run(f, { keychain: kc });
+        ok((await txt(f, { ...fam, keychain: kc })).includes(mark), name + ': "בלי שינוי" לא משנה');
+        ok(!(await txt(f, { ...fam, keychain: kc, param: 'classic' })).includes(mark), name + ': Parameter classic גובר על הבחירה');
+        await run(f, { keychain: kc, choose: 0 });
+        ok(!(await txt(f, { ...fam, keychain: kc })).includes(mark), name + ': חזרה לעיצוב הקיים');
+        ok((await txt(f, { ...fam, param: 'New' })).includes(mark), name + ': Parameter new');
+    }
+    ok((await txt(LOCK, { ...CIRC, param: 'weight' })).includes('משקל'), 'נעילה: Parameter weight ממשיך לעבוד');
+    ok((await txt(LOCK, { ...CIRC, param: 'weight new' })).includes('\u22120.4'), 'נעילה: weight new');
+
+    /* ── אותו מידע בעיצוב החדש ─────────────────────────── */
+    const h = await txt(HOME, { ...MED, param: 'new' });
+    ['1,218', '/2,150', '125', '/180', '101', '/210', '34', '/65', '81.9', '\u22120.4', 'רגליים - גב', '18 סטים', '15.4 טון', 'לפני 3 ימים']
+        .forEach(x => ok(h.includes(x), 'בית, חדש: מציג ' + x));
+    const l = await txt(LOCK, { ...RECT, param: 'new' });
+    ['1,218', '/2,150', '125', '/180', 'פחמימה', 'שומן'].forEach(x => ok(l.includes(x), 'נעילה, חדש: מציג ' + x));
+    ok((await txt(LOCK, { ...CIRC, param: 'new' })).includes('932'), 'נעילה, חדש: טבעת עם מה שנותר');
+
+    // עיגולים שקופים חופפים מצטברים ללבן, ואז הטבעת נראית מלאה בכל אחוז
+    const ring = (function find(n) { return n.image || (n.kids || []).map(find).find(Boolean); })((await run(LOCK, { ...CIRC, param: 'new' })).widget);
+    ok(ring.ops.filter(o => o.o === 'ellipse' && o.c.alpha < 1).length === 0 && ring.ops.some(o => o.ell && o.c.alpha < 0.5),
+        'נעילה, חדש: מסלול הטבעת הוא קו אחד ולא נצבר ללבן');
+
+    /* ── חיבור ─────────────────────────────────────────── */
+    const r = await run(HOME, MED);
+    ok(r.requests[0] === 'https://example.test/exec?token=tok-123', 'בית: בלי ערכים בקוד החיבור נקרא מה-Keychain');
+    ok((await txt(HOME, { ...MED, keychain: {} })).includes('חסר חיבור'), 'בית: אין חיבור — ההודעה אומרת זאת');
+
+    /* ── מצבי קצה: אף שילוב לא זורק ─────────────────────── */
+    const s = snap();
+    const cases = {
+        'בלי snapshot': null,
+        'בלי משקל ואימון': { ...s, weight: null, workout: null },
+        'בלי יעדים': { ...s, nutrition: { calories: 900, protein: 50, carbs: 0, fat: 0, state: 'maintenance' } },
+        'מעל היעד': { ...s, nutrition: { ...s.nutrition, calories: 2600 } },
+        'snapshot מאתמול': { ...s, generated: new Date(Date.now() - 86400000).toISOString() },
+        'אירובי, שקילה אחת': { ...s, weight: { current: 100.5, weekDelta: 0, points: [100.5] }, workout: { type: 'ריצה', timestamp: Date.now(), sets: 0, volume: 0 } }
+    };
+    for (const [name, c] of Object.entries(cases)) {
+        try {
+            const out = [];
+            for (const p of ['new', 'classic']) {
+                out.push(await txt(HOME, { ...MED, param: p, snapshot: c }));
+                for (const fam of [RECT, CIRC, { family: 'accessoryInline' }])
+                    for (const q of [p, 'weight ' + p]) out.push(await txt(LOCK, { ...fam, param: q, snapshot: c }));
+            }
+            ok(!/undefined|NaN|Infinity|null/.test(out.join()), 'קצה: ' + name);
+        } catch (e) { ok(false, 'קצה: ' + name + ' — ' + e.message); }
+    }
+    ok(!(await txt(HOME, { ...MED, param: 'new', snapshot: cases['אירובי, שקילה אחת'] })).includes('סטים'), 'אירובי: בלי "0 סטים"');
+    if (failed) { console.error(`\n${failed} בדיקות נכשלו`); process.exit(1); }
+    console.log('\nכל הבדיקות עברו');
+})().catch(e => { console.error('✗', e); process.exit(1); });

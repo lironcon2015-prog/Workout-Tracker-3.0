@@ -28,10 +28,10 @@ class Stack {
     addSpacer(length) { this._add({ kind: 'spacer', length }); }
     layoutHorizontally() { this.dir = 'h'; } layoutVertically() { this.dir = 'v'; }
     centerAlignContent() { this.align = 'center'; } bottomAlignContent() { this.align = 'bottom'; }
+    setPadding(...p) { this.pad = p; }
 }
 class ListWidget extends Stack {
     constructor() { super('widget'); this.dir = 'v'; }
-    setPadding(...p) { this.pad = p; }
     async presentMedium() {} async presentAccessoryCircular() {} async presentAccessoryInline() {} async presentAccessoryRectangular() {}
 }
 /* opts: snapshot | null, param, family (undefined = בעורך), keychain, choose (אינדקס בתפריט), screen, src */

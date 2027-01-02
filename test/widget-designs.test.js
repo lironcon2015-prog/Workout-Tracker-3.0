@@ -51,9 +51,11 @@ const RECT = { family: 'accessoryRectangular' }, CIRC = { family: 'accessoryCirc
     ok((await txt(LOCK, { ...CIRC, param: 'new' })).includes('932'), 'נעילה, חדש: טבעת עם מה שנותר');
 
     // עיגולים שקופים חופפים מצטברים ללבן, ואז הטבעת נראית מלאה בכל אחוז
-    const ring = (function find(n) { return n.image || (n.kids || []).map(find).find(Boolean); })((await run(LOCK, { ...CIRC, param: 'new' })).widget);
-    ok(ring.ops.filter(o => o.o === 'ellipse' && o.c.alpha < 1).length === 0 && ring.ops.some(o => o.ell && o.c.alpha < 0.5),
-        'נעילה, חדש: מסלול הטבעת הוא קו אחד ולא נצבר ללבן');
+    for (const [p, name] of [['classic', 'קיים'], ['new', 'חדש']]) {
+        const ring = (function find(n) { return n.image || (n.kids || []).map(find).find(Boolean); })((await run(LOCK, { ...CIRC, param: p })).widget);
+        ok(ring.ops.filter(o => o.o === 'ellipse' && o.c.alpha < 1).length === 0 && ring.ops.some(o => o.ell && o.c.alpha < 0.5),
+            'נעילה, ' + name + ': מסלול הטבעת הוא קו אחד ולא נצבר ללבן');
+    }
 
     /* ── חיבור ─────────────────────────────────────────── */
     const r = await run(HOME, MED);

@@ -28,7 +28,7 @@ const RECT = { family: 'accessoryRectangular' }, CIRC = { family: 'accessoryCirc
     /* ── ברירת המחדל ומעבר ─────────────────────────────── */
     ok((await txt(HOME, MED)).includes('GYMPRO ELITE'), 'בית: בלי בחירה מוצג העיצוב הקיים');
     ok((await txt(LOCK, RECT)).includes('| P'), 'נעילה: בלי בחירה מוצג העיצוב הקיים');
-    for (const [f, fam, mark, name] of [[HOME, MED, '932', 'בית'], [LOCK, RECT, 'חלבון', 'נעילה']]) {
+    for (const [f, fam, mark, name] of [[HOME, MED, '15.4 טון', 'בית'], [LOCK, RECT, 'חלבון', 'נעילה']]) {
         const kc = creds();
         await run(f, { keychain: kc, choose: 1 });
         ok((await txt(f, { ...fam, keychain: kc })).includes(mark), name + ': בחירה בתפריט נשמרת ומגיעה לווידג\'ט');
@@ -44,17 +44,20 @@ const RECT = { family: 'accessoryRectangular' }, CIRC = { family: 'accessoryCirc
 
     /* ── אותו מידע בעיצוב החדש ─────────────────────────── */
     const h = await txt(HOME, { ...MED, param: 'new' });
-    ['1,218', '/2,150', '932', 'חלבון 125', 'פחמימה 101', 'שומן 34', '81.9', '\u22120.4', 'רגליים - גב', 'לפני 3 ימים']
+    ['1,218', '/ 2,150', '125', '101', '34', '81.9', '▾0.4', 'רגליים - גב', '18 סטים', '15.4 טון', 'לפני 3 ימים']
         .forEach(x => ok(h.includes(x), 'בית, חדש: מציג ' + x));
     const l = await txt(LOCK, { ...RECT, param: 'new' });
     ['1,218', '/2,150', 'חלבון 125', 'פחמימה 101', 'שומן 34'].forEach(x => ok(l.includes(x), 'נעילה, חדש: מציג ' + x));
     ok((await txt(LOCK, { ...CIRC, param: 'new' })).includes('932'), 'נעילה, חדש: טבעת עם מה שנותר');
 
-    // רוחב קבוע לטקסט נשען על הערכה של רוחב הווידג'ט, וכשהיא גבוהה מדי המידע נחתך
+    // עמודה קבועה שרוחבה נגזר מהערכת רוחב הווידג'ט חותכת מידע; עמודת המשקל נגזרת מהספרות בלבד
     const walk = (n, f) => { f(n); (n.kids || []).forEach(k => walk(k, f)); };
-    let fixed = 0;
-    walk((await run(HOME, { ...MED, param: 'new' })).widget, n => { if (n.kids && n.size && n.size.width > 0) fixed++; });
-    ok(fixed === 0, 'בית, חדש: אין עמודה ברוחב קבוע');
+    const colsAt = async width => {
+        const c = [];
+        walk((await run(HOME, { ...MED, param: 'new', screen: width })).widget, n => { if (n.kids && n.size && n.size.width > 1 && !n.backgroundGradient) c.push(n.size.width); });
+        return c.join();
+    };
+    ok(await colsAt(440) === await colsAt(375) && await colsAt(440) === '76', 'בית, חדש: רוחב העמודות לא תלוי במכשיר');
 
     // שלושת חלקי מסך הנעילה יושבים בשורה אחת: אותם גדלים בנקודות ואותו גופן
     const scale = async (param, fam) => {

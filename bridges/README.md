@@ -13,7 +13,8 @@
 | `mfp-nutrition-bridge.gs` | ייבוא MyFitnessPal מ-Gmail | "ייבוא תזונה (MyFitnessPal)" | בקוד |
 
 ווידג'טים (Scriptable, מושכים מ-`widget-bridge.gs`): `widget-scriptable.js` (מסך הבית),
-`widget-lockscreen-scriptable.js` (מסך הנעילה).
+`widget-lockscreen-scriptable.js` (מסך הנעילה). בכל אחד שני עיצובים, "קיים" (ברירת המחדל)
+ו"חדש": בוחרים בתפריט שנפתח ב-▶, או בשדה Parameter של הווידג'ט (`new` / `classic`).
 
 `guides/` — מתכוני הגדרה בצד האייפון: `hae-automation-recipe.md` (Health Auto Export —
 שינה והתאוששות), `health-shortcut-recipe.md` (תזונה), `watch-shortcut-recipe.md` (השעון),

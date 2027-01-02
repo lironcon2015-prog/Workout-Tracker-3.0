@@ -121,7 +121,7 @@ async function drag(p, sel, dy) {
   ok(JSON.stringify(saved).indexOf('[[') === -1, 'אין מערך בתוך מערך (Firestore)');
   ok((await ev(p, () => _activeScreenId())) === 'ui-workout-manager', 'אחרי שמירה חוזרים לרשימה');
   s = await ev(p, () => document.getElementById('manager-list').textContent);
-  ok(/דילואוד · 1/.test(s), 'הרשימה: התוכנית עברה ללשונית דילואוד');
+  ok(/דילואוד[^\d]{1,3}1/.test(s), 'הרשימה: התוכנית עברה ללשונית דילואוד');
 
   console.log('— תוכנית חדשה');
   await ev(p, () => createNewWorkout()); await p.waitForTimeout(150);

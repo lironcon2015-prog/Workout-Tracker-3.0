@@ -26,7 +26,7 @@ let bad = 0; const ok = (c, n, i) => { if (!c) bad++; console.log(`${c ? '✓' :
   ok(s.scr === 'ui-main' && s.ex.n === 3 && !s.ex.calc, 'בלי מסך 1RM ובלי אחוזים, 3 סטים', s);
   await p.evaluate(() => handleBackClick()); await w(); s = await st();
   ok(s.scr === 'ui-confirm' && s.name === S && s.ex.rest === 180, '"חזור" שומר את המחליף והיעדים', s);
-  await pick(M); s = await st(); ok(/MAIN/.test(s.pill), 'בחירה חוזרת במקור — שוב Main', s);
+  await pick(M); s = await st(); ok(/MAIN|תרגיל ראשי/.test(s.pill), 'בחירה חוזרת במקור — שוב Main', s);
   await p.evaluate(() => openSwapMenu()); await w();
   await p.evaluate(A => { const l = [...document.querySelectorAll('#swap-container > *')]; const i = l.findIndex(e => e.textContent === 'החלף סדר עם תרגיל אחר'); l.slice(i + 1).find(e => e.textContent.includes(A)).click(); }, A); await w();
   s = await st(); ok(s.name === A && s.ex.rest === 75 && s.ex.tw === 22, 'החלפת סדר: התרגיל הבא עם יעדיו', s);

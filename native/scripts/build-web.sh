@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WWW="$ROOT/native/www"
 rm -rf "$WWW" && mkdir -p "$WWW"
-cp "$ROOT"/*.js "$ROOT"/index.html "$ROOT"/style.css "$ROOT"/manifest.json "$ROOT"/version.json "$ROOT"/icon-*.png "$WWW"/
+cp "$ROOT"/*.js "$ROOT"/index.html "$ROOT"/style.css "$ROOT"/design-apple.css "$ROOT"/manifest.json "$ROOT"/version.json "$ROOT"/icon-*.png "$WWW"/
 rm -f "$WWW/sw.js"
 cp -R "$ROOT/vendor" "$ROOT/img" "$WWW"/
 # שום קוד JS מרוחק — כשל בנייה אם מישהו הוסיף <script src="http...">

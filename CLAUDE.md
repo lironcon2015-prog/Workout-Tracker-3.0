@@ -302,6 +302,7 @@ version.json: { "version": "19.MINOR.PATCH" }
 | `native-shell.js` | שכבת iOS (Capacitor) — no-op ב-PWA. `GPNative`: HTTP נייטיב במקום JSONP, Haptics, KeepAwake, התראת מנוחה, מראת localStorage (Keychain לסודות), HealthKit→מבנה הגשר (`gpHkToBridge`), snapshot לווידג'ט. בלוקים GPHK/GPMIRROR נבדקים ב-`test/native-shell.test.js` |
 | `native/` | פרויקט Capacitor: `scripts/build-web.sh` מעתיק את האפליקציה ל-`www/` (ונכשל על JS מרוחק), `ios/App/project.yml` (XcodeGen — ה-xcodeproj לא בריפו), פלאגין Swift `GymProNativePlugin`, ווידג'ט `GymProWidget`, Info.plist + PrivacyInfo. תוכנית: `docs/plans/IOS_NATIVE.md` |
 | `vendor/firebase/`, `vendor/xlsx.full.min.js` | Firebase 9.23.0 compat ו-SheetJS מקומיים — iOS אוסר JS מרוחק (2.5.2). אסור להחזיר `src` חיצוני: `build-web.sh` נכשל עליו |
+| `design-apple.css`, `design-apple.js` | העיצוב השני (הגדרות ← עיצוב ← חדש): כל כלל תחת `html[data-design="apple"]`; ה-JS עוטף פונקציות קיימות ומסדר DOM בלבד. שינוי במסך = בדיקה בשני העיצובים (`PW=$PWD/test/helpers/pw-apple.js node test/e2e/X.e2e.js`) |
 | `perf-diag.js` | אבחון ביצועי עלייה (הגדרות ← אבחון ביצועים): עוטף שלבי עלייה במדידה ומשחזר את המקור אחרי 12ש'. קריאה בלבד — זיכרון בלבד, בלי כתיבה לאחסון/ענן |
 | `sw.js` | Service Worker |
 | `version.json` | גרסה נוכחית |

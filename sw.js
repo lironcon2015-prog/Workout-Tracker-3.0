@@ -1,15 +1,16 @@
 /**
  * GymPro Elite — Service Worker
- * Version: 19.24.0
+ * Version: 19.25.0
  * העלה את CACHE_VERSION בכל עדכון קוד כדי לרענן את ה-cache של המשתמשים.
  */
 
-const CACHE_VERSION = 'gympro-v19.24.0';
+const CACHE_VERSION = 'gympro-v19.25.0';
 const IMG_CACHE = 'gympro-images-v2';
 
 const FILES_TO_CACHE = [
     './index.html',
     './style.css',
+    './design-apple.css',
     './workout-core.js',
     './archive-logic.js',
     './editor-logic.js',
@@ -19,6 +20,7 @@ const FILES_TO_CACHE = [
     './voice-logic.js',
     './coach-drive-logic.js',
     './perf-diag.js',
+    './design-apple.js',
     './storage.js',
     './native-shell.js',
     './data.js',
